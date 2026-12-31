@@ -53,7 +53,7 @@ dependencies {
     implementation(project(":domain"))
     implementation(project(":data"))
 
-    composeDebugImplementation(libs.androidx.compose.ui.tooling)
-    composeDebugImplementation(libs.androidx.compose.ui.tooling.preview)
+    debugImplementation(libs.androidx.compose.ui.tooling)
+    debugImplementation(libs.androidx.compose.ui.tooling.preview)
     ksp(libs.com.google.dagger.hilt.compiler)
 }
