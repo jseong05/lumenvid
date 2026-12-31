@@ -1,10 +1,18 @@
 # PROJECT_STATUS.md
 
-Status: Phase 1 docs complete + 6 decisions approved (POLICY_CONSTRAINTS.md, PHASE1_PLAN.md updated)
+Status: Phase 2 complete (project foundation + CI Debug APK workflow)
 Updated: 2027-01-01
 Last Model: nvidia/nemotron-3.5-super-vl-120b-a12b
-Goal: Produce Phase 1 deliverables only (no Android/Gradle code yet)
-Current: Policy constraints table + Phase 1 tech stack/DB plan written; 6 decisions approved
-Completed: docs/POLICY_CONSTRAINTS.md, docs/PHASE1_PLAN.md (6 approved changes applied)
-Blockers: none
-Next: Commit Phase 1 docs; then start Phase 2
+Goal: Phase 2 project foundation and first Debug APK build verification (CI only; no local build on Pi 5)
+Current: 4-module structure (:app, :core, :domain, :data), Gradle version catalog, CI workflow configured
+Completed:
+  - gradle/libs.versions.toml (AGP 8.5.0, Gradle 8.9, JDK 17, Kotlin 2.0.20, KSP, Compose BOM, Hilt, Room, DataStore, Nav Compose)
+  - settings.gradle.kts + root build.gradle.kts (no wrapper jars)
+  - .github/workflows/build.yml (setup-gradle@v4, check settings.gradle.kts, gradle assembleDebug --stacktrace)
+  - :domain pure Kotlin (Profile model, ProfileRepository interface)
+  - :data Room + Preferences DataStore namespaced ${profileId}:${key} + Hilt DI
+  - :core Material 3 Light/Dark LumenvidTheme
+  - :app Hilt app, MainActivity, NavHost, MainScreen with theme toggle + Room profile state
+  - minSdk 26, compileSdk/targetSdk 35
+Blockers: none (CI cannot be verified locally on Pi 5; will confirm on first GitHub Actions run)
+Next: Commit Phase 2, push to remote, verify Debug APK via GitHub Actions, then start Phase 3

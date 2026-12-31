@@ -1,50 +1,42 @@
-name: Android CI Build
+name: CI
 
 on:
   push:
     branches: [ "main" ]
   pull_request:
     branches: [ "main" ]
-  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
-  build:
+  build-debug-apk:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Check if Android project exists
-        id: check_gradle
-        run: |
-          if [ -f "gradlew" ]; then
-            echo "exists=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "exists=false" >> "$GITHUB_OUTPUT"
-            echo "No gradlew yet (still in Phase 1). Skipping APK build."
-          fi
-
       - name: Set up JDK 17
-        if: steps.check_gradle.outputs.exists == 'true'
         uses: actions/setup-java@v4
         with:
           java-version: '17'
           distribution: 'temurin'
 
-      - name: Setup Gradle
-        if: steps.check_gradle.outputs.exists == 'true'
+      - name: Setup Gradle (pinned version)
         uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.9
 
-      - name: Build Debug APK
-        if: steps.check_gradle.outputs.exists == 'true'
-        run: |
-          chmod +x gradlew
-          ./gradlew assembleDebug --stacktrace
+      - name: Verify settings.gradle.kts exists (no gradlew wrapper locally)
+        run: test -f settings.gradle.kts
 
-      - name: Upload Debug APK
-        if: steps.check_gradle.outputs.exists == 'true'
+      - name: Assemble Debug APK
+        run: gradle assembleDebug --stacktrace --no-daemon
+
+      - name: Upload Debug APK artifact
         uses: actions/upload-artifact@v4
+        if: success()
         with:
           name: lumenvid-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
-          if-no-files-found: warn
+          path: app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 30

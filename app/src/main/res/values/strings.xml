@@ -1,0 +1,8 @@
+<resources>
+    <string name="app_name">lumenvid</string>
+    <string name="title_phase2">Phase 2 \u2014 Project Foundation</string>
+    <string name="toggle_theme">Toggle Theme</string>
+    <string name="profile_state_label">Active profile: %s</string>
+    <string name="profile_loading">Loading profile...</string>
+    <string name="profile_none">No profile yet</string>
+</resources>
