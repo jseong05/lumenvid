@@ -15,4 +15,4 @@ Completed:
   - :app Hilt app, MainActivity, NavHost, MainScreen with theme toggle + Room profile state
   - minSdk 26, compileSdk/targetSdk 35
 Blockers: none (CI cannot be verified locally on Pi 5; will confirm on first GitHub Actions run)
-Next: Commit Phase 2 fix, push to remote, verify Debug APK via GitHub Actions, then start Phase 3
+Next: Commit Phase 2 fix (Kotlin Compose Compiler plugin), push to remote, verify Debug APK via GitHub Actions, then start Phase 3
