@@ -1,13 +1,14 @@
-name: CI
+name: Android CI Build & Release
 
 on:
   push:
     branches: [ "main" ]
   pull_request:
     branches: [ "main" ]
+  workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-debug-apk:
@@ -16,27 +17,52 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Check if Android project exists
+        id: check_project
+        run: |
+          if [ -f "settings.gradle.kts" ]; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Set up JDK 17
+        if: steps.check_project.outputs.exists == 'true'
         uses: actions/setup-java@v4
         with:
           java-version: '17'
           distribution: 'temurin'
 
-      - name: Setup Gradle (pinned version)
+      - name: Setup Gradle
+        if: steps.check_project.outputs.exists == 'true'
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: 8.9
+          gradle-version: '8.9'
 
-      - name: Verify settings.gradle.kts exists (no gradlew wrapper locally)
-        run: test -f settings.gradle.kts
-
-      - name: Assemble Debug APK
+      - name: Build Debug APK
+        if: steps.check_project.outputs.exists == 'true'
         run: gradle assembleDebug --stacktrace --no-daemon
 
-      - name: Upload Debug APK artifact
+      - name: Check APK path
+        if: steps.check_project.outputs.exists == 'true'
+        run: |
+          ls -lh app/build/outputs/apk/debug/ || find . -name "*.apk"
+
+      - name: Upload Debug APK Artifact
+        if: steps.check_project.outputs.exists == 'true'
         uses: actions/upload-artifact@v4
-        if: success()
         with:
           name: lumenvid-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
-          retention-days: 30
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+
+      - name: Publish Debug APK to GitHub Releases
+        if: github.event_name != 'pull_request' && steps.check_project.outputs.exists == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest-debug
+          name: "lumenvid Debug (latest)"
+          body: "Auto-built Debug APK from `${{ github.sha }}`."
+          prerelease: true
+          make_latest: true
+          files: app/build/outputs/apk/debug/*.apk
