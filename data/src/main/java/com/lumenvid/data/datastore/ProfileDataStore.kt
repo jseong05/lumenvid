@@ -1,6 +1,7 @@
 package com.lumenvid.data.datastore
 
 import android.content.Context
+import dagger.hilt.android.qualifiers.ApplicationContext
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -12,7 +13,7 @@ private val Context.lumenvidDataStore by preferencesDataStore(name = "lumenvid_p
 
 @Singleton
 class ProfileDataStore @Inject constructor(
-    private val context: Context
+    @ApplicationContext private val context: Context
 ) {
     private val dataStore = context.lumenvidDataStore
 
