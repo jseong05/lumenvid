@@ -9,3 +9,8 @@
 - CI fix round 4 (:app:compileDebugKotlin): MainScreen.kt rewritten — LocalContext moved to ui.platform pkg, added R/rememberCoroutineScope/fillMaxSize imports, swapped if(!loaded){scope.launch} for LaunchedEffect(Unit), removed bogus android.R.string.unknown (uses toggle_theme string). AppNavHost.kt: navigation imports fixed to androidx.navigation.compose.*. app/build.gradle.kts: explicit compose-ui + material3 deps (implementation in :core is not transitive).
 - Files: app/build.gradle.kts, app/.../ui/MainScreen.kt, app/.../ui/AppNavHost.kt, PROJECT_STATUS.md, SESSION_LOG.md
 - Handoff: :domain/:core/:data/toml/build.yml untouched per constraints. Push and check next Actions run; if :app links, Debug APK should assemble.
+
+## 2027-01-02 (round 5) — GLM 5.3 Flash (nvidia/z-ai/glm-5.3-flash)
+- CI fix round 5 (:app:compileDebugKotlin, 3 one-liners): AppNavHost.kt missing import androidx.compose.foundation.layout.fillMaxSize; MainScreen.kt missing import androidx.compose.runtime.rememberCoroutineScope; MainScreen profileText smart-cast on delegated property fixed by capturing local val currentProfile before the when block.
+- Files: app/.../ui/AppNavHost.kt, app/.../ui/MainScreen.kt, PROJECT_STATUS.md, SESSION_LOG.md
+- Handoff: only these 2 kt files changed per instruction. If CI green, Debug APK artifact = Phase 2 done, start Phase 3.

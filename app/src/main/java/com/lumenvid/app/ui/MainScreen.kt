@@ -13,6 +13,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,10 +41,11 @@ fun MainScreen(profileRepository: ProfileRepository) {
         profileLoaded = true
     }
 
+    val currentProfile = profile
     val profileText = when {
         !profileLoaded -> stringResource(R.string.profile_loading)
-        profile == null -> stringResource(R.string.profile_none)
-        else -> stringResource(R.string.profile_state_label, profile.name)
+        currentProfile == null -> stringResource(R.string.profile_none)
+        else -> stringResource(R.string.profile_state_label, currentProfile.name)
     }
 
     LumenvidTheme(darkTheme = isDark) {

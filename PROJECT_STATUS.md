@@ -1,6 +1,6 @@
 # PROJECT_STATUS.md
 
-Status: Phase 2 CI fixes round 4 (:app compileDebugKotlin: MainScreen/AppNavHost imports, compose deps); awaiting CI verification
+Status: Phase 2 CI fixes round 5 (:app compile: fillMaxSize/rememberCoroutineScope imports, delegated-property smart cast); awaiting CI verification
 Updated: 2027-01-02
 Last Model: nvidia/z-ai/glm-5.3-flash
 Goal: Phase 2 project foundation and first Debug APK build verification (CI only; no local build on Pi 5)
@@ -17,5 +17,7 @@ Completed:
   - CI fix round: Color.kt material3.Color->ui.graphics.Color + internal schemes; Room exportSchema=false; ProfileDataStore missing preferencesDataStore delegate + broken readString; manifest package attr removed; @mipmap refs -> drawable/ic_launcher (new vector)
 Blockers: none (CI cannot be verified locally on Pi 5; will confirm on next GitHub Actions run)
   - CI fix round 4: MainScreen.kt (LocalContext platform pkg, R import, rememberCoroutineScope/fillMaxSize/LaunchedEffect, removed invalid android.R.string.unknown); AppNavHost navigation pkg -> androidx.navigation.compose; app deps += compose-ui + material3 (not transitive from :core)
+Blockers: none
+  - CI fix round 5: AppNavHost += fillMaxSize import; MainScreen += rememberCoroutineScope import; profileText smart-cast fix via local val currentProfile capture
 Blockers: none
 Next: Commit + push, verify Debug APK via GitHub Actions, then start Phase 3
