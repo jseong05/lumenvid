@@ -1,19 +1,20 @@
 package com.lumenvid.data.datastore
 
 import android.content.Context
-import androidx.datastore.preferences.PreferencesDataStore
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 import javax.inject.Singleton
+
+private val Context.lumenvidDataStore by preferencesDataStore(name = "lumenvid_preferences")
 
 @Singleton
 class ProfileDataStore @Inject constructor(
     private val context: Context
 ) {
-    private val dataStore: PreferencesDataStore = context.dataStore
+    private val dataStore = context.lumenvidDataStore
 
     private fun namespacedKey(profileId: String, key: String) = "${profileId}:$key"
 
@@ -24,8 +25,7 @@ class ProfileDataStore @Inject constructor(
     }
 
     suspend fun readString(profileId: String, key: String, default: String = ""): String {
-        return dataStore.data.first().map { preferences ->
-            preferences[stringPreferencesKey(namespacedKey(profileId, key))] ?: default
-        }
+        val preferences = dataStore.data.first()
+        return preferences[stringPreferencesKey(namespacedKey(profileId, key))] ?: default
     }
 }

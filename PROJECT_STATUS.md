@@ -1,8 +1,8 @@
 # PROJECT_STATUS.md
 
-Status: Phase 2 complete (project foundation + CI Debug APK workflow; fixed version catalog reserved alias)
+Status: Phase 2 CI fixes applied (core compile / data KSP / app manifest+resources); awaiting CI verification
 Updated: 2027-01-01
-Last Model: nvidia/nemotron-3.5-super-vl-120b-a12b
+Last Model: nvidia/z-ai/glm-5.3-flash
 Goal: Phase 2 project foundation and first Debug APK build verification (CI only; no local build on Pi 5)
 Current: 4-module structure (:app, :core, :domain, :data), Gradle version catalog, CI workflow configured
 Completed:
@@ -14,5 +14,6 @@ Completed:
   - :core Material 3 Light/Dark LumenvidTheme
   - :app Hilt app, MainActivity, NavHost, MainScreen with theme toggle + Room profile state
   - minSdk 26, compileSdk/targetSdk 35
-Blockers: none (CI cannot be verified locally on Pi 5; will confirm on first GitHub Actions run)
-Next: Commit Phase 2 fix (Kotlin Compose Compiler plugin), push to remote, verify Debug APK via GitHub Actions, then start Phase 3
+  - CI fix round: Color.kt material3.Color->ui.graphics.Color + internal schemes; Room exportSchema=false; ProfileDataStore missing preferencesDataStore delegate + broken readString; manifest package attr removed; @mipmap refs -> drawable/ic_launcher (new vector)
+Blockers: none (CI cannot be verified locally on Pi 5; will confirm on next GitHub Actions run)
+Next: Commit + push, verify Debug APK via GitHub Actions, then start Phase 3

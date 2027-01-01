@@ -1,10 +1,10 @@
 package com.lumenvid.core.theme
 
-import androidx.compose.material3.Color
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.ui.graphics.Color
 
-private val LightColorScheme = lightColorScheme(
+internal val LightColorScheme = lightColorScheme(
     primary = Color(0xFF6750A4),
     secondary = Color(0xFF625B71),
     background = Color(0xFFFFFBFE),
@@ -20,7 +20,7 @@ private val LightColorScheme = lightColorScheme(
     outline = Color(0xFF79747E)
 )
 
-private val DarkColorScheme = darkColorScheme(
+internal val DarkColorScheme = darkColorScheme(
     primary = Color(0xFFD0BCFF),
     secondary = Color(0xFFCCC2DC),
     background = Color(0xFF1C1B1F),
