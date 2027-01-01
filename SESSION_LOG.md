@@ -14,3 +14,8 @@
 - CI fix round 5 (:app:compileDebugKotlin, 3 one-liners): AppNavHost.kt missing import androidx.compose.foundation.layout.fillMaxSize; MainScreen.kt missing import androidx.compose.runtime.rememberCoroutineScope; MainScreen profileText smart-cast on delegated property fixed by capturing local val currentProfile before the when block.
 - Files: app/.../ui/AppNavHost.kt, app/.../ui/MainScreen.kt, PROJECT_STATUS.md, SESSION_LOG.md
 - Handoff: only these 2 kt files changed per instruction. If CI green, Debug APK artifact = Phase 2 done, start Phase 3.
+
+## 2027-01-02 (Phase 3 P1) — GLM 5.3 Flash (nvidia/z-ai/glm-5.3-flash)
+- Phase 3 Part 1 implemented. domain: Profile += colorKey/iconKey, ProfileRepository += savePreference/readPreference (pure Kotlin kept). data: ProfileEntity v2 += colorKey/iconKey, DatabaseModule fallbackToDestructiveMigration, ProfileRepositoryImpl maps new fields + persists active_profile_id to DataStore + clears namespace on delete; ProfileDataStore += clearNamespace. app: ProfilePickerScreen (Room-backed cards, create/edit dialog w/ color+icon presets, delete confirm), HomeScreen (5 switchable tabs w/ phase status, per-profile dark_mode via ${profileId}:dark_mode, switch-profile nav), AppNavHost (profiles -> home/{profileId}), MainActivity enableEdgeToEdge + Scaffold (status bar overlap fixed). MainScreen.kt deleted.
+- Files: domain 2, data 5, app 6 (2 deleted/rewritten, 3 new), strings.xml, logs
+- Handoff: toml/build.yml untouched. Room v1->v2 destructive (device test data reset OK). CI verify next; then Phase 3 Part 2 (PIN lock) per SPEC.

@@ -21,7 +21,7 @@ object DatabaseModule {
             context.applicationContext,
             LumenvidDatabase::class.java,
             "lumenvid_database"
-        ).build()
+        ).fallbackToDestructiveMigration().build()
     }
 
     @Singleton

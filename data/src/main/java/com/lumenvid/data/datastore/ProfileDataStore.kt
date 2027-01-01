@@ -29,4 +29,13 @@ class ProfileDataStore @Inject constructor(
         val preferences = dataStore.data.first()
         return preferences[stringPreferencesKey(namespacedKey(profileId, key))] ?: default
     }
+
+    suspend fun clearNamespace(profileId: String) {
+        val prefix = "${profileId}:"
+        dataStore.edit { preferences ->
+            preferences.asMap().keys
+                .filter { it.name.startsWith(prefix) }
+                .forEach { preferences.remove(it) }
+        }
+    }
 }

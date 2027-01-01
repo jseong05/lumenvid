@@ -7,5 +7,7 @@ data class Profile(
     val name: String,
     val createdAt: Long = System.currentTimeMillis(),
     val pinHash: String? = null,
-    val isActive: Boolean = false
+    val isActive: Boolean = false,
+    val colorKey: String = "violet",
+    val iconKey: String = "person"
 )

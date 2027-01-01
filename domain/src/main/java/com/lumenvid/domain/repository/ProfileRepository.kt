@@ -9,4 +9,6 @@ interface ProfileRepository {
     suspend fun setActiveProfile(id: String)
     suspend fun deleteProfile(id: String)
     suspend fun getAllProfiles(): List<Profile>
+    suspend fun savePreference(profileId: String, key: String, value: String)
+    suspend fun readPreference(profileId: String, key: String, default: String = ""): String
 }

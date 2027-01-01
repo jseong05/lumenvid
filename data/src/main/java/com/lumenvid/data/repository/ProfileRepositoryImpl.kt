@@ -32,27 +32,49 @@ class ProfileRepositoryImpl @Inject constructor(
     override suspend fun setActiveProfile(id: String) {
         profileDao.getAll().forEach { profileDao.update(it.copy(isActive = false)) }
         profileDao.getById(id)?.let { profileDao.update(it.copy(isActive = true)) }
+        profileDataStore.saveString(ACTIVE_KEY_SCOPE, "active_profile_id", id)
     }
 
     override suspend fun deleteProfile(id: String) {
         profileDao.delete(id)
+        profileDataStore.clearNamespace(id)
     }
 
     override suspend fun getAllProfiles(): List<Profile> {
         return profileDao.getAll().map { it.toDomain() }
     }
 
-    suspend fun savePreference(profileId: String, key: String, value: String) {
+    override suspend fun savePreference(profileId: String, key: String, value: String) {
         profileDataStore.saveString(profileId, key, value)
     }
 
-    suspend fun readPreference(profileId: String, key: String, default: String = ""): String {
+    override suspend fun readPreference(profileId: String, key: String, default: String = ""): String {
         return profileDataStore.readString(profileId, key, default)
+    }
+
+    private companion object {
+        const val ACTIVE_KEY_SCOPE = "app_global"
     }
 }
 
 private fun ProfileEntity.toDomain(): Profile =
-    Profile(id = id, name = name, createdAt = createdAt, pinHash = pinHash, isActive = isActive)
+    Profile(
+        id = id,
+        name = name,
+        createdAt = createdAt,
+        pinHash = pinHash,
+        isActive = isActive,
+        colorKey = colorKey,
+        iconKey = iconKey
+    )
 
 private fun Profile.toEntity(): ProfileEntity =
-    ProfileEntity(id = id, name = name, createdAt = createdAt, pinHash = pinHash, isActive = isActive)
+    ProfileEntity(
+        id = id,
+        name = name,
+        createdAt = createdAt,
+        pinHash = pinHash,
+        isActive = isActive,
+        colorKey = colorKey,
+        iconKey = iconKey
+    )

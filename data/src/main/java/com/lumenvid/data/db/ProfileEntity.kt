@@ -9,5 +9,7 @@ data class ProfileEntity(
     val name: String,
     val createdAt: Long,
     val pinHash: String?,
-    val isActive: Boolean
+    val isActive: Boolean,
+    val colorKey: String = "violet",
+    val iconKey: String = "person"
 )
