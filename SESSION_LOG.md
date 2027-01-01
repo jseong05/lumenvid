@@ -4,3 +4,8 @@
 - CI fix round 3: core Color.kt wrong import (material3.Color -> ui.graphics.Color) + schemes made internal; Room exportSchema=false; ProfileDataStore rewritten (missing preferencesDataStore delegate, broken readString flow); manifest package attr removed; @mipmap/ic_launcher(_round) -> new drawable/ic_launcher vector.
 - Files: core/.../theme/Color.kt, data/.../db/LumenvidDatabase.kt, data/.../datastore/ProfileDataStore.kt, app/.../AndroidManifest.xml, app/src/main/res/drawable/ic_launcher.xml (new)
 - Handoff: push and watch next Actions run; Hilt DI modules were already correct (dagger.hilt.android.* imports), no changes needed there.
+
+## 2027-01-02 — GLM 5.3 Flash (nvidia/z-ai/glm-5.3-flash)
+- CI fix round 4 (:app:compileDebugKotlin): MainScreen.kt rewritten — LocalContext moved to ui.platform pkg, added R/rememberCoroutineScope/fillMaxSize imports, swapped if(!loaded){scope.launch} for LaunchedEffect(Unit), removed bogus android.R.string.unknown (uses toggle_theme string). AppNavHost.kt: navigation imports fixed to androidx.navigation.compose.*. app/build.gradle.kts: explicit compose-ui + material3 deps (implementation in :core is not transitive).
+- Files: app/build.gradle.kts, app/.../ui/MainScreen.kt, app/.../ui/AppNavHost.kt, PROJECT_STATUS.md, SESSION_LOG.md
+- Handoff: :domain/:core/:data/toml/build.yml untouched per constraints. Push and check next Actions run; if :app links, Debug APK should assemble.

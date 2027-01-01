@@ -1,6 +1,7 @@
 package com.lumenvid.app.ui
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
@@ -8,19 +9,20 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.LocalContext
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.lumenvid.app.R
 import com.lumenvid.core.theme.LumenvidTheme
 import com.lumenvid.domain.model.Profile
 import com.lumenvid.domain.repository.ProfileRepository
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 @Composable
@@ -32,12 +34,10 @@ fun MainScreen(profileRepository: ProfileRepository) {
     var profile by remember { mutableStateOf<Profile?>(null) }
     var profileLoaded by remember { mutableStateOf(false) }
 
-    if (!profileLoaded) {
-        scope.launch {
-            val active = profileRepository.getActiveProfile()
-            profile = active
-            profileLoaded = true
-        }
+    LaunchedEffect(Unit) {
+        val active = profileRepository.getActiveProfile()
+        profile = active
+        profileLoaded = true
     }
 
     val profileText = when {
@@ -73,7 +73,7 @@ fun MainScreen(profileRepository: ProfileRepository) {
                     onClick = { isDark = !isDark }
                 ) {
                     Text(
-                        text = if (isDark) context.getString(android.R.string.unknown) else stringResource(R.string.toggle_theme)
+                        text = stringResource(R.string.toggle_theme)
                     )
                 }
 

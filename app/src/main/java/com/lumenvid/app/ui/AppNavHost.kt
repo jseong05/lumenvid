@@ -1,9 +1,9 @@
 package com.lumenvid.app.ui
 
 import androidx.compose.material3.Surface
-import androidx.compose.navigation.NavHost
-import androidx.compose.navigation.composable
-import androidx.compose.navigation.rememberNavController
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import com.lumenvid.domain.repository.ProfileRepository
