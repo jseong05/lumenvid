@@ -48,7 +48,7 @@ class ProfileRepositoryImpl @Inject constructor(
         profileDataStore.saveString(profileId, key, value)
     }
 
-    override suspend fun readPreference(profileId: String, key: String, default: String = ""): String {
+    override suspend fun readPreference(profileId: String, key: String, default: String): String {
         return profileDataStore.readString(profileId, key, default)
     }
 
