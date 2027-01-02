@@ -118,10 +118,19 @@ class ProfilePickerViewModel @Inject constructor(
         }
     }
 
+    /**
+     * Null-safe gate update: PinGateUi? is the StateFlow's type, so a raw
+     * `update { it.copy(...) }` would call copy on a nullable receiver. A gate
+     * that was dismissed (null) makes the update a clean no-op — never `!!`.
+     */
+    private fun updateGate(transform: (PinGateUi) -> PinGateUi) {
+        _pinGate.update { current -> current?.let(transform) }
+    }
+
     fun submitPin(pin: String, onReady: () -> Unit) {
         val gate = _pinGate.value ?: return
         if (!PinHasher.isValidPinFormat(pin)) {
-            _pinGate.update { it.copy(errorRes = R.string.pin_invalid_format, errorArg = null) }
+            updateGate { it.copy(errorRes = R.string.pin_invalid_format, errorArg = null) }
             return
         }
         viewModelScope.launch {
@@ -130,10 +139,10 @@ class ProfilePickerViewModel @Inject constructor(
                     _pinGate.value = null
                     enterProfile(gate.profileId, onReady)
                 }
-                is PinVerifyResult.WrongPin -> _pinGate.update {
+                is PinVerifyResult.WrongPin -> updateGate {
                     it.copy(errorRes = R.string.pin_wrong, errorArg = result.attemptsRemaining)
                 }
-                is PinVerifyResult.LockedOut -> _pinGate.update {
+                is PinVerifyResult.LockedOut -> updateGate {
                     it.copy(
                         errorRes = R.string.pin_locked_out,
                         errorArg = (result.retryAfterMs / 1000).toInt() + 1,
