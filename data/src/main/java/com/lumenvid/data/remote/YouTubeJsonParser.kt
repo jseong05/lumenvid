@@ -76,6 +76,10 @@ object YouTubeJsonParser {
         val errors: List<ErrorItemDto> = emptyList()
     )
 
+    /** Real error bodies are wrapped: {"error": {"code": .., "message": .., "errors": [...]}}. */
+    @Serializable
+    internal data class ApiErrorResponseDto(val error: ApiErrorDto? = null)
+
     @Serializable
     internal data class ErrorItemDto(val reason: String? = null)
 
@@ -92,7 +96,7 @@ object YouTubeJsonParser {
                 channelId = snippet?.channelId,
                 title = snippet?.title.orEmpty(),
                 channelTitle = snippet?.channelTitle.orEmpty(),
-                thumbnailUrl = snippet?.thumbnails.bestUrl(videoId)
+                thumbnailUrl = bestUrl(snippet?.thumbnails, videoId)
             )
         }
         return YouTubePage(videos = videos, nextPageToken = response.nextPageToken)
@@ -112,7 +116,7 @@ object YouTubeJsonParser {
     /** Error body -> (http-ish code, reason, human message). Null when not an API error. */
     fun parseError(body: String): Triple<Int, String?, String?>? {
         val error = try {
-            json.decodeFromString(ApiErrorDto.serializer(), body).error
+            json.decodeFromString(ApiErrorResponseDto.serializer(), body).error
         } catch (_: Exception) {
             return null
         } ?: return null
@@ -123,7 +127,10 @@ object YouTubeJsonParser {
         )
     }
 
-    private fun ThumbnailsDto.bestUrl(videoId: String): String =
-        medium?.url ?: high?.url ?: defaultQuality?.url
-        ?: "https://i.ytimg.com/vi/$videoId/mqdefault.jpg"
+    /** medium -> high -> default -> static mqdefault fallback. Never null, even without a snippet. */
+    private fun bestUrl(thumbnails: ThumbnailsDto?, videoId: String): String =
+        thumbnails?.medium?.url
+            ?: thumbnails?.high?.url
+            ?: thumbnails?.defaultQuality?.url
+            ?: "https://i.ytimg.com/vi/$videoId/mqdefault.jpg"
 }

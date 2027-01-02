@@ -101,6 +101,10 @@
     <string name="missing_api_key_title">YouTube API key missing</string>
     <string name="missing_api_key_body">Add your own YouTube Data API v3 key in Settings to search.</string>
     <string name="missing_api_key_howto">Settings tab → YouTube API key. The key stays on this device and is never included in backups.</string>
+    <string name="manual_open_title">Open by URL or video ID</string>
+    <string name="manual_open_hint">Paste YouTube URL or video ID</string>
+    <string name="manual_open_open">Open</string>
+    <string name="manual_open_invalid">Not a valid YouTube URL or video ID.</string>
 
     <!-- Phase 4: Library sections -->
     <string name="section_favorites">Favorites</string>

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -34,6 +35,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -46,6 +50,7 @@ import com.lumenvid.app.R
 import com.lumenvid.app.ui.UiMessage
 import com.lumenvid.domain.model.YouTubeError
 import com.lumenvid.domain.model.YouTubeVideo
+import com.lumenvid.domain.util.YouTubeUrlParser
 
 /**
  * Phase 4 (UI-02): Search tab — search bar, results with thumbnail/title/
@@ -100,6 +105,29 @@ fun SearchTab(
                 )
             },
             modifier = Modifier.padding(top = 8.dp)
+        )
+
+        // Always visible (also in MissingApiKey): paste any YouTube URL or bare
+        // video id and open the embedded player directly — NO API key needed,
+        // so the player + PIP can be tested before any quota is spent.
+        var manualInput by remember { mutableStateOf("") }
+        var manualInvalid by remember { mutableStateOf(false) }
+        ManualOpenCard(
+            value = manualInput,
+            isError = manualInvalid,
+            onValueChange = {
+                manualInput = it
+                manualInvalid = false
+            },
+            onOpen = {
+                val videoId = YouTubeUrlParser.extractVideoId(manualInput)
+                if (videoId == null) {
+                    manualInvalid = true
+                } else {
+                    manualInvalid = false
+                    onOpenPlayer(videoId)
+                }
+            }
         )
 
         when (val s = state) {
@@ -188,6 +216,46 @@ fun SearchTab(
                 viewModel.createPlaylistAndSave(video, name)
             }
         )
+    }
+}
+
+/** Compact "paste URL or id + Open" card. Works with no YouTube Data API key. */
+@Composable
+private fun ManualOpenCard(
+    value: String,
+    isError: Boolean,
+    onValueChange: (String) -> Unit,
+    onOpen: () -> Unit
+) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Text(
+                text = stringResource(R.string.manual_open_title),
+                style = MaterialTheme.typography.titleSmall
+            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(top = 8.dp)
+            ) {
+                OutlinedTextField(
+                    value = value,
+                    onValueChange = onValueChange,
+                    label = { Text(stringResource(R.string.manual_open_hint)) },
+                    singleLine = true,
+                    isError = isError,
+                    supportingText = {
+                        if (isError) {
+                            Text(stringResource(R.string.manual_open_invalid))
+                        }
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Button(onClick = onOpen, enabled = value.isNotBlank()) {
+                    Text(stringResource(R.string.manual_open_open))
+                }
+            }
+        }
     }
 }
 
