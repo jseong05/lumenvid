@@ -84,3 +84,8 @@
 - LibraryViewModel line 66: updateSection -> setSection (the actual private MutableStateFlow extension helper).
 - Files: app/ui/AppNavHost.kt, app/ui/library/LibraryTab.kt, app/ui/library/LibraryViewModel.kt, app/res/values/strings.xml, PROJECT_STATUS.md, SESSION_LOG.md. NOT touched: Media3 service, Phase 6, AGP.
 - Handoff: push + CI verify assembleDebug should now pass; then device test PIP + no-key manual open.
+
+## 2027-01-02 (Phase 5 :app Dagger hotfix) — GLM 5.3 Flash (nvidia/z-ai/glm-5.3-flash)
+- [Dagger/MissingBinding] x4: DatabaseModule only @Provides'd ProfileDao while LumenvidDatabase exposes 5 DAOs and ProfileContentRepositoryImpl injects 4 content DAOs. Added @Singleton @Provides provideFavoriteVideoDao/provideSubscribedChannelDao/providePlaylistDao/provideWatchHistoryDao (each delegating to database.<dao>()) + matching imports in data/di/DatabaseModule.kt. ProfileDataStore binding confirmed already present (DataStoreModule @Binds).
+- Files: data/src/main/java/com/lumenvid/data/di/DatabaseModule.kt, PROJECT_STATUS.md, SESSION_LOG.md. NOT touched: Media3 service, Phase 6, AGP, DAOs/entities.
+- Handoff: push + CI verify; hiltJavaCompileDebug + assembleDebug should pass; then device test PIP + no-key manual open.
