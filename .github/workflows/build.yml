@@ -39,6 +39,10 @@ jobs:
         with:
           gradle-version: '8.9'
 
+      - name: Run unit tests (BUILD-02 gate, domain + data)
+        if: steps.check_project.outputs.exists == 'true'
+        run: gradle :domain:test :data:testDebugUnitTest --stacktrace --no-daemon
+
       - name: Build Debug APK
         if: steps.check_project.outputs.exists == 'true'
         run: gradle assembleDebug --stacktrace --no-daemon
@@ -66,3 +70,12 @@ jobs:
           prerelease: true
           make_latest: true
           files: app/build/outputs/apk/debug/*.apk
+
+      # BUILD-02: lint runs LAST and is NON-BLOCKING for now — the first lint pass
+      # on a young project usually reports dozens of minor warnings, and blocking
+      # the pipeline on those would stall feature work. Once the report is clean
+      # (or warnings are baselined), flip continue-on-error to false.
+      - name: Android Lint (non-blocking baseline)
+        if: steps.check_project.outputs.exists == 'true'
+        continue-on-error: true
+        run: gradle lintDebug --stacktrace --no-daemon

@@ -1,36 +1,46 @@
 package com.lumenvid.data.datastore
 
-import android.content.Context
-import dagger.hilt.android.qualifiers.ApplicationContext
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
-import androidx.datastore.preferences.preferencesDataStore
-import kotlinx.coroutines.flow.first
 import javax.inject.Inject
-import javax.inject.Singleton
+import kotlinx.coroutines.flow.first
 
-private val Context.lumenvidDataStore by preferencesDataStore(name = "lumenvid_preferences")
+/**
+ * TEST-01: seam for unit-testing ProfileRepositoryImpl. The repository depends on
+ * this interface, so tests swap in a fake to simulate DataStore failures
+ * (IOException absorbed, CancellationException rethrown) without Robolectric.
+ */
+interface ProfileDataStore {
+    suspend fun saveString(profileId: String, key: String, value: String)
+    suspend fun readString(profileId: String, key: String, default: String): String
+    suspend fun clearNamespace(profileId: String)
+}
 
-@Singleton
-class ProfileDataStore @Inject constructor(
-    @ApplicationContext private val context: Context
-) {
-    private val dataStore = context.lumenvidDataStore
+/**
+ * Preferences DataStore-backed implementation. One physical DataStore file holds
+ * every profile's preferences behind "${profileId}:$key" namespaced keys
+ * (TEST-02 covers the isolation + cleanup contract against a real DataStore).
+ */
+class ProfileDataStoreImpl @Inject constructor(
+    private val dataStore: DataStore<Preferences>
+) : ProfileDataStore {
 
     private fun namespacedKey(profileId: String, key: String) = "${profileId}:$key"
 
-    suspend fun saveString(profileId: String, key: String, value: String) {
+    override suspend fun saveString(profileId: String, key: String, value: String) {
         dataStore.edit { preferences ->
             preferences[stringPreferencesKey(namespacedKey(profileId, key))] = value
         }
     }
 
-    suspend fun readString(profileId: String, key: String, default: String = ""): String {
+    override suspend fun readString(profileId: String, key: String, default: String): String {
         val preferences = dataStore.data.first()
         return preferences[stringPreferencesKey(namespacedKey(profileId, key))] ?: default
     }
 
-    suspend fun clearNamespace(profileId: String) {
+    override suspend fun clearNamespace(profileId: String) {
         val prefix = "${profileId}:"
         dataStore.edit { preferences ->
             preferences.asMap().keys

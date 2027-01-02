@@ -21,6 +21,15 @@ android {
     kotlinOptions {
         jvmTarget = "1.8"
     }
+
+    // TEST-01: ProfileRepositoryImpl logs via android.util.Log on the cleanup-failure
+    // path. Local JVM unit tests (no Robolectric) need Log.* to return defaults
+    // instead of throwing "not mocked".
+    testOptions {
+        unitTests {
+            isReturnDefaultValues = true
+        }
+    }
 }
 
 dependencies {
@@ -42,4 +51,10 @@ dependencies {
 
     // Lifecycle Compose
     implementation(libs.androidx.lifecycle.runtime.compose)
+
+    // TEST-01/02: JUnit4 + coroutines runTest. No MockK/Robolectric needed —
+    // the DAO and the DataStore boundary are covered by hand-written fakes and
+    // a real PreferenceDataStore instance on a temp file.
+    testImplementation(libs.junit4)
+    testImplementation(libs.kotlinx.coroutines.test)
 }
