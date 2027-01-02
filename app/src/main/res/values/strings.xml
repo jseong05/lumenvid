@@ -205,6 +205,12 @@
     <string name="queue_section_title">Queue</string>
     <string name="queue_empty">Queue is empty — pick audio or video files to start.</string>
     <string name="pick_more_media">Add to queue</string>
+    <string name="device_library_title">On this device</string>
+    <string name="device_library_hint">Allow media access to browse songs and videos stored on this phone.</string>
+    <string name="device_library_grant">Grant access</string>
+    <string name="device_library_empty">No audio or video found on this device.</string>
+    <string name="add_to_queue">Add to queue</string>
+    <string name="play_now">Play now</string>
     <string name="prev_track">Previous track</string>
     <string name="next_track">Next track</string>
     <string name="now_playing">Now playing</string>

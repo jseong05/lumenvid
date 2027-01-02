@@ -1,11 +1,13 @@
 package com.lumenvid.app.ui.player
 
 import android.content.ComponentName
+import android.content.ContentUris
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.util.Log
 import androidx.lifecycle.SavedStateHandle
@@ -49,6 +51,16 @@ data class QueueTrack(
     val artist: String,
     val durationMs: Long,
     val isVideo: Boolean
+)
+
+/** Phase 8: one browsable device track from MediaStore. */
+data class MediaStoreEntry(
+    val uri: String,
+    val title: String,
+    val artist: String,
+    val durationMs: Long,
+    val isVideo: Boolean,
+    val albumArtUri: String?
 )
 
 data class LocalPlayerUiState(
@@ -124,6 +136,12 @@ class LocalPlayerViewModel @Inject constructor(
 
     /** Phase 8: true once the persisted queue snapshot has been loaded. */
     private var queueRestored = false
+
+    /** Phase 8: MediaStore device library (audio + video), loaded on demand. */
+    private val _mediaStoreEntries = MutableStateFlow<List<MediaStoreEntry>>(emptyList())
+    val mediaStoreEntries: StateFlow<List<MediaStoreEntry>> = _mediaStoreEntries.asStateFlow()
+
+    private var mediaStoreLoaded = false
 
     init {
         restorePersistedQueue()
@@ -216,9 +234,10 @@ class LocalPlayerViewModel @Inject constructor(
     /**
      * SAF result (single or multi pick): append to the queue. First file when
      * idle starts playback immediately; appending while playing never
-     * interrupts the current track.
+     * interrupts the current track. [knownMeta] carries MediaStore metadata
+     * (title/artist/duration) so no re-query is needed.
      */
-    fun onUrisPicked(uris: List<Uri>) {
+    fun onUrisPicked(uris: List<Uri>, knownMeta: QueueTrack? = null) {
         if (uris.isEmpty()) return
         // Race fix: the controller may still be connecting — queue and replay.
         val player = controller
@@ -255,25 +274,131 @@ class LocalPlayerViewModel @Inject constructor(
         }
         _queueState.value = LocalQueue.append(_queueState.value, uris.map { it.toString() })
         _queueTracks.value = _queueTracks.value + uris.map { uri ->
-            QueueTrack(
-                uri = uri.toString(),
-                title = queryDisplayName(uri),
-                artist = "",
-                durationMs = 0L,
-                isVideo = isVideoUri(uri)
-            )
+            if (knownMeta != null && uri.toString() == knownMeta.uri) {
+                knownMeta
+            } else {
+                QueueTrack(
+                    uri = uri.toString(),
+                    title = queryDisplayName(uri),
+                    artist = "",
+                    durationMs = 0L,
+                    isVideo = isVideoUri(uri)
+                )
+            }
         }
         _uiState.value = _uiState.value.copy(
             hasMedia = true,
             playbackErrorRes = null
         )
         persistQueue()
-        uris.forEach { extractMediaMetadata(it) }
+        uris.forEach { uri ->
+            if (knownMeta == null || uri.toString() != knownMeta.uri) {
+                extractMediaMetadata(uri)
+            }
+        }
         onActiveTrackChanged()
     }
 
     /** Convenience single-file entry point (same append semantics). */
     fun onMediaPicked(uri: Uri) = onUrisPicked(listOf(uri))
+
+    // ---- Phase 8: MediaStore device library ----
+
+    /**
+     * Queries MediaStore (audio + video) on Dispatchers.IO and exposes a
+     * browsable list (title/artist/duration/album-art URI). Requires the
+     * READ_MEDIA_* runtime permission; a SecurityException yields an empty
+     * list, never a crash.
+     */
+    fun loadMediaStore() {
+        if (mediaStoreLoaded) return
+        mediaStoreLoaded = true
+        viewModelScope.launch(Dispatchers.IO) {
+            val entries = mutableListOf<MediaStoreEntry>()
+            val cr = context.contentResolver
+            try {
+                val audioCols = arrayOf(
+                    MediaStore.Audio.Media._ID,
+                    MediaStore.Audio.Media.TITLE,
+                    MediaStore.Audio.Media.ARTIST,
+                    MediaStore.Audio.Media.DURATION,
+                    MediaStore.Audio.Media.ALBUM_ID
+                )
+                cr.query(
+                    MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                    audioCols, null, null,
+                    MediaStore.Audio.Media.TITLE + " COLLATE NOCASE ASC"
+                )?.use { c ->
+                    while (c.moveToNext()) {
+                        val id = c.getLong(0)
+                        entries += MediaStoreEntry(
+                            uri = ContentUris.withAppendedId(
+                                MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id
+                            ).toString(),
+                            title = c.getString(1).orEmpty().ifBlank { "Untitled" },
+                            artist = c.getString(2).orEmpty(),
+                            durationMs = c.getLong(3),
+                            isVideo = false,
+                            albumArtUri = c.getLong(4).takeIf { it > 0 }?.let { albumId ->
+                                Uri.withAppendedPath(
+                                    Uri.parse("content://media/external/audio/albumart"),
+                                    albumId.toString()
+                                ).toString()
+                            }
+                        )
+                    }
+                }
+                val videoCols = arrayOf(
+                    MediaStore.Video.Media._ID,
+                    MediaStore.Video.Media.TITLE,
+                    MediaStore.Video.Media.DURATION
+                )
+                cr.query(
+                    MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+                    videoCols, null, null,
+                    MediaStore.Video.Media.TITLE + " COLLATE NOCASE ASC"
+                )?.use { c ->
+                    while (c.moveToNext()) {
+                        val id = c.getLong(0)
+                        entries += MediaStoreEntry(
+                            uri = ContentUris.withAppendedId(
+                                MediaStore.Video.Media.EXTERNAL_CONTENT_URI, id
+                            ).toString(),
+                            title = c.getString(1).orEmpty().ifBlank { "Untitled" },
+                            artist = "",
+                            durationMs = c.getLong(2),
+                            isVideo = true,
+                            albumArtUri = null
+                        )
+                    }
+                }
+            } catch (_: SecurityException) {
+                entries.clear() // permission revoked mid-session -> empty, no crash
+            } catch (_: Exception) {
+                entries.clear()
+            }
+            _mediaStoreEntries.value = entries
+        }
+    }
+
+    /** Tap a device track: append to the queue and start it right away. */
+    fun playMediaStoreEntry(entry: MediaStoreEntry) {
+        val wasEmpty = _queueState.value.uris.isEmpty()
+        onUrisPicked(listOf(Uri.parse(entry.uri)), knownMeta = entry.toQueueTrack())
+        if (!wasEmpty) {
+            playQueueIndex(_queueState.value.uris.lastIndex)
+        }
+    }
+
+    /** "+" on a device track: append to the queue without interrupting playback. */
+    fun appendMediaStoreEntry(entry: MediaStoreEntry) {
+        onUrisPicked(listOf(Uri.parse(entry.uri)), knownMeta = entry.toQueueTrack())
+    }
+
+    private fun MediaStoreEntry.toQueueTrack() = QueueTrack(
+        uri = uri, title = title, artist = artist,
+        durationMs = durationMs, isVideo = isVideo
+    )
 
     // ---- queue operations (Phase 7) ----
 

@@ -1,5 +1,10 @@
 package com.lumenvid.app.ui.player
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.core.content.ContextCompat
+import coil.compose.AsyncImage
 import com.lumenvid.domain.playback.LocalQueue
 
 import androidx.activity.ComponentActivity
@@ -17,11 +22,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.MusicNote
@@ -39,12 +46,14 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -90,18 +99,55 @@ fun LocalPlayerScreen(
     val dailyLimitReached by viewModel.dailyLimitReached.collectAsState()
     val queueState by viewModel.queueState.collectAsState()
     val queueTracks by viewModel.queueTracks.collectAsState()
+    val mediaStoreEntries by viewModel.mediaStoreEntries.collectAsState()
     val context = LocalContext.current
 
     // SAF multi-pick — appends every selected file to the queue (single pick
-    // works too: one file = one-track append). Zero storage permissions.
+    // works too: one file = one-track append). Secondary to the MediaStore
+    // browser; zero storage permissions needed for this path.
     val mediaPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenMultipleDocuments()
     ) { uris -> viewModel.onUrisPicked(uris) }
 
     // Android 13+ notification permission (media notification visibility only).
+    // DEFERRED: requested only when playback actually starts, so it never
+    // interrupts file picking.
     val notificationPermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { /* denial only hides the notification; playback continues */ }
+
+    // Phase 8: MediaStore read permissions (scoped storage).
+    val mediaPermissions: Array<String> =
+        if (Build.VERSION.SDK_INT >= 33) {
+            arrayOf(Manifest.permission.READ_MEDIA_AUDIO, Manifest.permission.READ_MEDIA_VIDEO)
+        } else {
+            arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+        }
+    val mediaPermissionGranted = remember { mutableStateOf(false) }
+    val mediaPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        mediaPermissionGranted.value = grants.values.all { it }
+        if (mediaPermissionGranted.value) viewModel.loadMediaStore()
+    }
+    LaunchedEffect(Unit) {
+        val granted = mediaPermissions.all {
+            ContextCompat.checkSelfPermission(context, it) ==
+                PackageManager.PERMISSION_GRANTED
+        }
+        mediaPermissionGranted.value = granted
+        if (granted) viewModel.loadMediaStore() else mediaPermissionLauncher.launch(mediaPermissions)
+    }
+
+    // Defer the POST_NOTIFICATIONS prompt until playback actually starts.
+    LaunchedEffect(uiState.hasMedia) {
+        if (uiState.hasMedia && Build.VERSION.SDK_INT >= 33) {
+            val granted = ContextCompat.checkSelfPermission(
+                context, Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
 
     // Auto-PIP on Android 12+ while on this screen only.
     DisposableEffect(Unit) {
@@ -144,7 +190,9 @@ fun LocalPlayerScreen(
         }
     ) { innerPadding ->
         val isWide = LocalConfiguration.current.screenWidthDp >= 600
-        val playerPane: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
+        val playerItems: LazyListScope.() -> Unit = {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (uiState.isVideo && uiState.hasMedia) {
                 LocalVideoSurface(controller = controller)
             } else {
@@ -236,18 +284,10 @@ fun LocalPlayerScreen(
                 )
             }
 
-            // Pick file + background behavior note.
+            // SAF picker (secondary to the device library). Notification
+            // permission is deferred until playback starts.
             Button(
-                onClick = {
-                    // Ask for the media notification permission on 13+ first;
-                    // the SAF picker opens either way.
-                    if (android.os.Build.VERSION.SDK_INT >= 33) {
-                        notificationPermission.launch(
-                            android.Manifest.permission.POST_NOTIFICATIONS
-                        )
-                    }
-                    mediaPicker.launch(arrayOf("audio/*", "video/*"))
-                },
+                onClick = { mediaPicker.launch(arrayOf("audio/*", "video/*")) },
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Icon(Icons.Filled.FolderOpen, contentDescription = null)
@@ -263,21 +303,36 @@ fun LocalPlayerScreen(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+                }
+            }
         }
-        val queuePane: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
-            QueueList(
-                queueState = queueState,
-                tracks = queueTracks,
-                onPlay = viewModel::playQueueIndex,
-                onRemove = viewModel::removeQueueItem
+        val libraryItems: LazyListScope.() -> Unit = {
+            deviceLibraryItems(
+                entries = mediaStoreEntries,
+                permissionGranted = mediaPermissionGranted.value,
+                onGrant = { mediaPermissionLauncher.launch(mediaPermissions) },
+                onPlay = viewModel::playMediaStoreEntry,
+                onAdd = viewModel::appendMediaStoreEntry
             )
-            if (uiState.hasMedia) {
-                MemoSection(
-                    memos = memos,
-                    onAdd = viewModel::addMemoAtCurrentTime,
-                    onDelete = viewModel::deleteMemo,
-                    onSeek = viewModel::seekToMs
+        }
+        val queueItems: LazyListScope.() -> Unit = {
+            item {
+                QueueList(
+                    queueState = queueState,
+                    tracks = queueTracks,
+                    onPlay = viewModel::playQueueIndex,
+                    onRemove = viewModel::removeQueueItem
                 )
+            }
+            if (uiState.hasMedia) {
+                item {
+                    MemoSection(
+                        memos = memos,
+                        onAdd = viewModel::addMemoAtCurrentTime,
+                        onDelete = viewModel::deleteMemo,
+                        onSeek = viewModel::seekToMs
+                    )
+                }
             }
         }
         if (isWide) {
@@ -289,33 +344,153 @@ fun LocalPlayerScreen(
                     .padding(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .verticalScroll(rememberScrollState()),
+                LazyColumn(
+                    modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
-                    content = playerPane
+                    content = playerItems
                 )
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                    content = queuePane
-                )
+                LazyColumn(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    libraryItems()
+                    queueItems()
+                }
             }
         } else {
-            Column(
+            LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
-                    .padding(horizontal = 16.dp)
-                    .verticalScroll(rememberScrollState()),
+                    .padding(horizontal = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                playerPane()
-                queuePane()
+                playerItems()
+                libraryItems()
+                queueItems()
             }
+        }
+    }
+}
+
+/** Phase 8: browsable MediaStore device library (audio + video). */
+private fun LazyListScope.deviceLibraryItems(
+    entries: List<MediaStoreEntry>,
+    permissionGranted: Boolean,
+    onGrant: () -> Unit,
+    onPlay: (MediaStoreEntry) -> Unit,
+    onAdd: (MediaStoreEntry) -> Unit
+) {
+    item {
+        Text(
+            text = stringResource(R.string.device_library_title),
+            style = MaterialTheme.typography.titleSmall,
+            modifier = Modifier.padding(top = 4.dp)
+        )
+    }
+    if (!permissionGranted) {
+        item {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text(
+                        text = stringResource(R.string.device_library_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedButton(onClick = onGrant, modifier = Modifier.padding(top = 8.dp)) {
+                        Text(stringResource(R.string.device_library_grant))
+                    }
+                }
+            }
+        }
+        return
+    }
+    if (entries.isEmpty()) {
+        item {
+            Text(
+                text = stringResource(R.string.device_library_empty),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        return
+    }
+    items(entries, key = { it.uri }) { entry ->
+        MediaStoreRow(entry = entry, onPlay = onPlay, onAdd = onAdd)
+    }
+}
+
+@Composable
+private fun MediaStoreRow(
+    entry: MediaStoreEntry,
+    onPlay: (MediaStoreEntry) -> Unit,
+    onAdd: (MediaStoreEntry) -> Unit
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .clickable { onPlay(entry) }
+            .padding(vertical = 4.dp)
+    ) {
+        if (entry.albumArtUri != null) {
+            AsyncImage(
+                model = entry.albumArtUri,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(6.dp))
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    Icons.Filled.MusicNote,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(start = 10.dp)
+        ) {
+            Text(
+                text = entry.title,
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = buildString {
+                    if (entry.artist.isNotBlank()) append(entry.artist)
+                    if (entry.durationMs > 0) {
+                        if (isNotEmpty()) append(" · ")
+                        append(formatDuration(entry.durationMs / 1000L))
+                    }
+                    if (entry.isVideo && isNotEmpty()) append(" · video")
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        IconButton(onClick = { onAdd(entry) }) {
+            Icon(
+                Icons.Filled.Add,
+                contentDescription = stringResource(R.string.add_to_queue),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }

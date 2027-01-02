@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -58,6 +59,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.lumenvid.app.R
 import com.lumenvid.domain.model.Profile
+import com.lumenvid.domain.model.ProfileMode
 import com.lumenvid.domain.model.ProfileNameValidator
 import kotlinx.coroutines.delay
 
@@ -187,14 +189,15 @@ fun ProfilePickerScreen(
         val existing = (state as? ProfilePickerUiState.Success)?.profiles.orEmpty()
         ProfileEditDialog(
             initial = editingProfile,
+            viewModel = viewModel,
             // PROFILE-02: duplicate-name check excludes the profile being edited.
             existingNames = existing.filter { it.id != editingProfile?.id }.map { it.name },
             onDismiss = {
                 showCreateDialog = false
                 editingProfile = null
             },
-            onSave = { profile ->
-                viewModel.saveProfile(profile) {
+            onSave = { profile, mode ->
+                viewModel.saveProfileWithMode(profile, mode) {
                     showCreateDialog = false
                     editingProfile = null
                 }
@@ -393,16 +396,23 @@ private fun ProfileCard(
 @Composable
 private fun ProfileEditDialog(
     initial: Profile?,
+    viewModel: ProfilePickerViewModel,
     existingNames: List<String>,
     onDismiss: () -> Unit,
-    onSave: (Profile) -> Unit
+    onSave: (Profile, ProfileMode) -> Unit
 ) {
     // PROFILE-03: key dialog state by the edited profile's id so opening the dialog
     // for a different profile can never show stale values from a previous one.
     var name by remember(initial?.id) { mutableStateOf(initial?.name.orEmpty()) }
     var colorKey by remember(initial?.id) { mutableStateOf(initial?.colorKey ?: "violet") }
     var iconKey by remember(initial?.id) { mutableStateOf(initial?.iconKey ?: "person") }
+    var mode by remember(initial?.id) { mutableStateOf(ProfileMode.GENERAL) }
     var submitted by remember(initial?.id) { mutableStateOf(false) }
+
+    // Phase 8: editing an existing profile loads its CURRENT mode.
+    LaunchedEffect(initial?.id) {
+        initial?.let { viewModel.loadProfileMode(it.id) { loaded -> mode = loaded } }
+    }
 
     // PROFILE-01/02: inline validation; errors surface after a Save attempt (or once
     // submitted, live as the user keeps typing).
@@ -525,6 +535,32 @@ private fun ProfileEditDialog(
                         }
                     }
                 }
+
+                // Phase 8: per-profile mode, chosen right at creation/edit.
+                Text(
+                    text = stringResource(R.string.profile_mode_section_title),
+                    style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier.padding(top = 16.dp, bottom = 8.dp)
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ProfileMode.entries.forEach { candidate ->
+                        FilterChip(
+                            selected = mode == candidate,
+                            onClick = { mode = candidate },
+                            label = {
+                                Text(
+                                    stringResource(
+                                        when (candidate) {
+                                            ProfileMode.GENERAL -> R.string.profile_mode_general
+                                            ProfileMode.STUDY -> R.string.profile_mode_study
+                                            ProfileMode.MUSIC -> R.string.profile_mode_music
+                                        }
+                                    )
+                                )
+                            }
+                        )
+                    }
+                }
             }
         },
         confirmButton = {
@@ -538,7 +574,8 @@ private fun ProfileEditDialog(
                                 name = trimmed,
                                 colorKey = colorKey,
                                 iconKey = iconKey
-                            )
+                            ),
+                            mode
                         )
                     }
                 }

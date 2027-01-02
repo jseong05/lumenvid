@@ -164,3 +164,15 @@
 - After the intent-filter fix the service bound and playback started -> IMMEDIATE FATAL: SecurityException "Neither user 10440 nor current process has android.permission.WAKE_LOCK" at ExoPlayer WakeLockManager.setStayAwake (LocalMediaService uses setWakeMode(WAKE_MODE_LOCAL)). Phase 5 manifest had FOREGROUND_SERVICE(+MEDIA_PLAYBACK) + POST_NOTIFICATIONS but NO WAKE_LOCK — never triggered because local playback never worked until the intent-filter fix.
 - FIX: <uses-permission android.permission.WAKE_LOCK/> added.
 - Also noted: stale legacy assets (app-debug.apk from pre-rename runs) still sit in the rolling latest-debug release — I installed one by mistake (it lacked ALL Phase 6/7/8 code); ALWAYS install the DATED v*-tagged APK. Cleanup of legacy assets deferred.
+
+## 2027-01-03 (4 real-device UX upgrades) — GLM 5.3 Flash (nvidia/z-ai/glm-5.3-flash)
+- Task 1 MediaStore browser: manifest +READ_MEDIA_AUDIO/READ_MEDIA_VIDEO/READ_EXTERNAL_STORAGE(maxSdk 32); runtime request on player entry (33+: granular, 12-: legacy); LocalPlayerViewModel.loadMediaStore() queries Audio+Video on Dispatchers.IO (title/artist/duration/albumArt URI, SecurityException-safe); LocalPlayerScreen "On this device" browsable list (LazyColumn refactor of both panes — album art via Coil AsyncImage, tap=play now, +=append; SAF picker demoted to secondary); POST_NOTIFICATIONS deferred until hasMedia.
+- Task 2: Create/Edit Profile dialog gains General/Study/Music FilterChips (ProfileEditDialog takes viewModel; loads existing mode via loadProfileMode; saveProfileWithMode persists profile+mode); ProfilePickerViewModel injects ProfileContentRepository.
+- Task 3: MainActivity SEND (text/plain) intent-filter + singleTask + onNewIntent; EXTRA_TEXT -> YouTubeUrlParser -> active profile -> pendingRoute -> AppNavHost navigates to player/youtube/{profileId}/{videoId}; no active profile = picker fallback.
+- Task 4: build.yml prunes stale latest-debug assets (deletes everything except the current dated APK — kills app-debug.apk/First_Build.apk footgun); release.yml untouched.
+- Files: AndroidManifest.xml, MainActivity.kt, AppNavHost.kt, ProfilePickerScreen/ViewModel.kt, LocalPlayerScreen/ViewModel.kt, strings.xml, build.yml, README (n/a), logs. NOT touched: release.yml, WAKE_LOCK, AGP.
+
+## 2027-01-03 (4 UX upgrades final checks + ship) — GLM 5.3 Flash (nvidia/z-ai/glm-5.3-flash)
+- build.yml prune step rewritten as single-line python (multi-line heredoc broke YAML); workflows YAML-validated.
+- All touched files brace/paren balanced; R.string cross-check clean; verticalScroll remnants removed (panes now LazyColumn-based).
+- Ship: commit+push -> CI -> install latest dated APK on SM-F741N -> dumpsys WAKE_LOCK verify.

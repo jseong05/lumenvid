@@ -8,8 +8,10 @@ import androidx.lifecycle.viewModelScope
 import com.lumenvid.app.R
 import com.lumenvid.app.backup.BackupFileStore
 import com.lumenvid.domain.model.Profile
+import com.lumenvid.domain.model.ProfileMode
 import com.lumenvid.domain.repository.PinVerifyResult
 import com.lumenvid.domain.repository.ProfileBackupRepository
+import com.lumenvid.domain.repository.ProfileContentRepository
 import com.lumenvid.domain.repository.ProfileLockRepository
 import com.lumenvid.domain.repository.ProfileRepository
 import com.lumenvid.domain.security.PinHasher
@@ -59,6 +61,7 @@ class ProfilePickerViewModel @Inject constructor(
     private val lockRepository: ProfileLockRepository,
     private val backupRepository: ProfileBackupRepository,
     private val backupFileStore: BackupFileStore,
+    private val contentRepository: ProfileContentRepository,
     private val themeController: ThemeController
 ) : ViewModel() {
 
@@ -165,9 +168,15 @@ class ProfilePickerViewModel @Inject constructor(
     }
 
     fun saveProfile(profile: Profile, onDone: () -> Unit) {
+        saveProfileWithMode(profile, ProfileMode.GENERAL, onDone)
+    }
+
+    /** Phase 8: saves the profile AND its mode (per-profile DataStore) atomically-ish. */
+    fun saveProfileWithMode(profile: Profile, mode: ProfileMode, onDone: () -> Unit) {
         viewModelScope.launch {
             try {
                 repository.saveProfile(profile)
+                contentRepository.setProfileMode(profile.id, mode)
                 load()
                 onDone()
             } catch (e: CancellationException) {
@@ -176,6 +185,22 @@ class ProfilePickerViewModel @Inject constructor(
                 Log.w(TAG, "Failed to save profile", e)
                 _uiState.value = ProfilePickerUiState.Error(R.string.error_generic)
             }
+        }
+    }
+
+    /** Phase 8: one-shot mode lookup for the Create/Edit dialog. */
+    fun loadProfileMode(profileId: String, onResult: (ProfileMode) -> Unit) {
+        viewModelScope.launch {
+            onResult(
+                try {
+                    contentRepository.getProfileMode(profileId)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, "loadProfileMode failed", e)
+                    ProfileMode.GENERAL
+                }
+            )
         }
     }
 

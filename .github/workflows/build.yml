@@ -108,6 +108,25 @@ jobs:
           prerelease: true
           files: app/build/outputs/apk/debug/${{ env.APK_NAME }}
 
+      - name: Prune stale assets from latest-debug (keep only the newest APK)
+        if: github.event_name != 'pull_request' && steps.check_project.outputs.exists == 'true'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          RELEASE_ID=$(curl -s -H "Authorization: Bearer $GITHUB_TOKEN" \
+            "https://api.github.com/repos/${{ github.repository }}/releases/tags/latest-debug" \
+            | python3 -c "import json,sys; print(json.load(sys.stdin).get('id',''))")
+          if [ -n "$RELEASE_ID" ] && [ "$RELEASE_ID" != "None" ]; then
+            STALE_IDS=$(curl -s -H "Authorization: Bearer $GITHUB_TOKEN" \
+              "https://api.github.com/repos/${{ github.repository }}/releases/$RELEASE_ID/assets" \
+              | python3 -c "import json,sys; [print(a['id']) for a in json.load(sys.stdin) if a['name'] != '${APK_NAME}']")
+            for asset_id in $STALE_IDS; do
+              echo "Deleting stale asset id $asset_id"
+              curl -s -X DELETE -H "Authorization: Bearer $GITHUB_TOKEN" \
+                "https://api.github.com/repos/${{ github.repository }}/releases/assets/$asset_id"
+            done
+          fi
+
       - name: Publish rolling latest-debug Release (kept for convenience)
         if: github.event_name != 'pull_request' && steps.check_project.outputs.exists == 'true'
         uses: softprops/action-gh-release@v2

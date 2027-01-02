@@ -1,7 +1,7 @@
 # PROJECT_STATUS.md
 
 Status: Phase 8 release-readiness pass — UNCOMMITTED working tree awaiting Lumen's review
-Updated: 2027-01-02 (fix session 13, no commit per request)
+Updated: 2027-01-03 (session 14 — 4 UX upgrades)
 Last Model: nvidia/z-ai/glm-5.3-flash
 Goal: quality/UX polish + release readiness (R8, signing-ready, release CI); all changes local
 Current: working tree holds Phase 8 pass — PIP fix, queue persistence, mini Now-Playing bar, M3/a11y polish, R8+signing+release.yml, tests, README

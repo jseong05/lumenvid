@@ -1,6 +1,7 @@
 package com.lumenvid.app.ui
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -13,8 +14,20 @@ import com.lumenvid.app.ui.player.YouTubePlayerScreen
 import com.lumenvid.app.ui.player.YouTubePlayerViewModel
 
 @Composable
-fun AppNavHost() {
+fun AppNavHost(
+    pendingRoute: String? = null,
+    onPendingRouteConsumed: () -> Unit = {}
+) {
     val navController = rememberNavController()
+
+    // Phase 8: share-to-lumenvid — MainActivity resolved the active profile and
+    // the shared video id; navigate as soon as the graph is up.
+    LaunchedEffect(pendingRoute) {
+        pendingRoute?.let { route ->
+            navController.navigate(route)
+            onPendingRouteConsumed()
+        }
+    }
 
     NavHost(
         navController = navController,
