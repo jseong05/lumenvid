@@ -1,117 +1,186 @@
+<div align="center">
+
 # lumenvid
 
-A study-first, privacy-respecting Android media app for YouTube (official embeds
-and Data API) and local audio/video playback, with per-profile study tooling:
-timestamped memos, a Pomodoro study timer, and a gentle daily watch limit.
+**Study-focused Android video & local media player — official YouTube embeds, private local playback, zero compromises on policy.**
 
-**Policy compliance is a hard rule:** official YouTube IFrame embeds and the
-official Data API only. No ad blocking, no stream extraction, no downloading,
-no unauthorized background audio, no fake headers or user-agent spoofing.
+![Platform](https://img.shields.io/badge/Android-8.0%2B%20%7C%20API%2026%2B-3DDC84?logo=android&logoColor=white)
+![Language](https://img.shields.io/badge/Kotlin-2.0.20-7F52FF?logo=kotlin&logoColor=white)
+![UI](https://img.shields.io/badge/Jetpack%20Compose-BOM%202024.09-4285F4?logo=android&logoColor=white)
+![Player](https://img.shields.io/badge/Media3-1.4.1-AA00FF)
+![Database](https://img.shields.io/badge/Room-v4-0366D6)
+![Build](https://github.com/jseong05/lumenvid/actions/workflows/build.yml/badge.svg)
+![License](https://img.shields.io/badge/License-Private%20Proprietary-red)
+
+</div>
+
+## Table of Contents
+
+- [Overview](#overview)
+- [Features](#features)
+  - [Study mode](#study-mode)
+  - [Music mode](#music-mode)
+  - [General mode](#general-mode)
+- [Architecture](#architecture)
+- [Installation](#installation)
+- [Release Files](#release-files)
+- [Setup](#setup)
+  - [YouTube Data API key](#youtube-data-api-key)
+  - [GitHub Secrets — release signing](#github-secrets--release-signing)
+- [YouTube API Policy Compliance](#youtube-api-policy-compliance)
+- [Testing & Development](#testing--development)
+
+## Overview
+
+lumenvid turns a phone or tablet into a focused study and media device.
+Each **profile** is a fully isolated space (Room foreign keys +
+profileId-scoped DAOs) with its own mode, preferences, library, and study
+tools. YouTube content plays exclusively through the **official IFrame embed**
+and is searched through the **official Data API v3** — embedding restrictions
+are surfaced honestly, never bypassed. Local audio/video plays through a
+**Media3 `MediaSessionService`** with true background audio, a persistent
+queue, and Picture-in-Picture.
 
 ## Features
 
-- **Profiles** — multiple local profiles with optional PIN lock, per-profile
-  color/icon, and full per-profile data isolation (Room foreign keys +
-  profileId-scoped DAO statements).
-- **Profile modes** — `General` / `Study` / `Music` (per-profile DataStore
-  preference, no Room migration). Study mode surfaces the study tools on Home.
-- **YouTube search** — official Data API v3 (`search.list` + batched
-  `contentDetails`), per-profile favorites/playlists/subscriptions/history,
-  heuristic Shorts filter, manual "open by URL or video ID" that needs **no
-  API key**.
-- **YouTube player** — official IFrame embed inside a WebView with an honest
-  app origin (`https://com.lumenvid.app`), true HTML5 fullscreen, seamless
-  Picture-in-Picture, A-B loop, playback speed, resume from watch history,
-  timestamped study memos (tap-to-seek), and an honest embed-restriction hint
-  (101/150/152) with an "Open in YouTube" fallback.
-- **Local player** — SAF-picked audio/video (zero storage permissions), Media3
-  `MediaSessionService` with true background audio, notification controls,
-  multi-file queue (persisted per profile, capped at 50, revoked URIs skipped),
-  prev/next + auto-advance, album art/artist/duration extraction via
-  `MediaMetadataRetriever`, A-B loop, speed, PIP.
-- **Mini Now-Playing bar** — compact bar above the bottom navigation whenever
-  local media is loaded; play/pause, next, tap to reopen the player.
-- **Study tools** — timestamped memos per media (`yt:<videoId>` /
-  `local:<uriHash>`), Pomodoro timer (25/5, 50/10, custom), gentle daily watch
-  limit (per-profile DataStore; warns, never force-stops).
-- **Backups** — per-profile JSON export/import (PIN hash and API keys are
-  **never** included).
+### Study mode
 
-## Architecture (4 modules)
+Home switches to the study dashboard:
 
-| Module | Type | Contents |
+- **Pomodoro study timer** — 25/5, 50/10, or custom focus/break lengths
+  (pure-Kotlin state machine, auto-pauses between phases).
+- **Daily watch limit** — a gentle per-profile limit that warns when reached;
+  playback is never force-stopped.
+- **Timestamped study memos** — attach a note to the current playback time of
+  any YouTube video (`yt:<videoId>`) or local file (`local:<uriHash>`);
+  tap-to-seek chips; stored per profile in Room (v4).
+
+### Music mode
+
+Tuned for local listening:
+
+- **Multi-file queue** — SAF multi-pick appends to an ExoPlayer playlist;
+  auto-advance, prev/next, tap-to-play, per-row remove.
+- **Persistent queue** — the queue (max 50 tracks) is saved as per-profile
+  DataStore JSON; revoked SAF URIs are skipped gracefully on restore.
+- **Mini Now-Playing bar** — control playback from any tab without leaving
+  Home/Search/Library/Settings.
+- **Metadata** — title, artist, duration, and embedded album art extracted
+  with the platform `MediaMetadataRetriever` (no extra dependencies).
+- **True background audio** — `MediaSessionService` keeps audio alive with
+  lock-screen/notification controls.
+
+### General mode
+
+A minimal dashboard: quick links to Search / Library / Local player, dark-mode
+toggle, and profile switching — nothing else in the way.
+
+All modes share: official YouTube search (per-profile favorites, playlists,
+subscriptions, history), the embedded player with A-B loop and playback speed,
+honest embed-restriction hints (101/150/152) with an "Open in YouTube"
+fallback, manual **open-by-URL-or-video-ID** (works with **no API key**), and
+a per-profile JSON **backup/restore** (PIN hashes and API keys are never
+included).
+
+## Architecture
+
+Four Gradle modules, dependency direction `:app → :data → :domain`:
+
+| Module | Type | Responsibility |
 |---|---|---|
-| `:app` | Android (Compose, Hilt) | UI (screens/tabs/players), ViewModels, `LocalMediaService`, backup file IO |
-| `:domain` | Pure Kotlin/JVM | Models, repository interfaces, pure logic (`AbLoopState`, `PlaybackSpeed`, `StudyTimer`, `DailyWatchLimit`, `LocalQueue`, `YouTubeUrlParser`, `ProfileMode`, `ProfileNameValidator`) |
-| `:data` | Android (Room, DataStore, kotlinx-serialization) | Room DB (v4: profiles + 5 content tables + study_memos, all CASCADE-scoped), `ProfileContentRepositoryImpl`, `ProfileBackupRepositoryImpl`, per-profile DataStore |
-| `:core` | Android | Shared theme (`LumenvidTheme`) |
+| `:app` | Android (Compose + Hilt) | All UI, ViewModels, `LocalMediaService`, playback monitors, backup file IO |
+| `:data` | Android (Room, DataStore, kotlinx-serialization) | Room v4 database (6 tables, all `profileId`-CASCADE-scoped), content/backup repositories, per-profile DataStore |
+| `:domain` | **Pure Kotlin/JVM** | Models + repository interfaces + pure logic: `AbLoopState`, `PlaybackSpeed`, `StudyTimer`, `DailyWatchLimit`, `LocalQueue`, `YouTubeUrlParser`, `ProfileMode` |
+| `:core` | Android | Shared Material 3 theme |
 
-Dependency direction: `:app → :data → :domain` (and `:app → :domain`).
-`:domain` has **no** Android dependencies — all player/study logic there is
-pure JVM and unit-tested in CI.
+`:domain` has **zero** Android dependencies, so player/study logic runs in CI
+as plain JVM unit tests.
 
-## YouTube policy compliance
+Database schema history: v1→v2 profile theming, v2→v3 five per-profile content
+tables, v3→v4 `study_memos` — every step is an explicit, entity-verified
+`Migration` (no destructive fallbacks).
 
-- Official IFrame embed (WebView) with the app's real origin as base URL and
-  `playerVars.origin`; `Referer` policy `strict-origin-when-cross-origin`.
-- No ad blocking, no stream extraction, no downloads, no fake headers or
-  user-agent spoofing.
-- YouTube playback pauses when the app is backgrounded **unless** the video is
-  visible in Picture-in-Picture (policy-correct PIP behavior).
-- Embed restrictions (errors 101/150/152) are surfaced honestly with an
-  "Open in YouTube" fallback — never bypassed.
+## Installation
 
-## Building
+1. Grab the latest debug APK from
+   [GitHub Releases](https://github.com/jseong05/lumenvid/releases) (or build
+   it yourself — see [Testing & Development](#testing--development)).
+2. Sideload it (Android 8.0+ / API 26+): allow *Install unknown apps* for the
+   source you use, then open the APK.
+3. Create a profile, optionally set a PIN, pick a mode, and go.
 
-Requires JDK 17. Standard Android project:
+> CI runners sign debug builds with ephemeral debug keystores, so **updating
+> over a previous CI build requires uninstalling first** (this resets local
+> app data — profiles are throwaway test data).
 
-```bash
-gradle assembleDebug          # debug APK (CI does this on every push)
-gradle :domain:test :data:testDebugUnitTest   # unit test gate
-```
+## Release Files
 
-**Do not build on the dev Raspberry Pi** — builds run in GitHub Actions.
-
-## API key setup
-
-The YouTube Data API key is entered in-app under **Settings → YouTube API key**
-and stored on-device only (never logged, never in backups, never synced).
-Create a key at <https://console.cloud.google.com/> with the **YouTube Data API
-v3** enabled. Without a key, search is disabled but the player still works via
-the manual "open by URL or video ID" flow.
-
-## Release signing (Phase 8, optional)
-
-Signing is driven purely by environment/secrets — nothing is hardcoded:
-
-| Secret / env | Meaning |
+| File | Description |
 |---|---|
-| `KEYSTORE_BASE64` | Base64 of the release keystore file (CI decodes it) |
-| `KEYSTORE_PATH` | Path to the keystore (set by CI locally) |
+| `lumenvid-<tag>-debug.apk` | Android 8.0+ (API 26+) Debug APK · Ready to sideload |
+| `app-release.aab` *(signed builds)* | Play-ready Android App Bundle (R8-minified, signed via CI secrets) |
+
+## Setup
+
+### YouTube Data API key
+
+1. Create a project in [Google Cloud Console](https://console.cloud.google.com/)
+   and enable **YouTube Data API v3**.
+2. Create an API key and paste it in **Settings → YouTube API key**.
+3. The key stays on-device: never logged, never synced, never included in
+   backups. Without a key, search is disabled — the player still works via
+   the manual open-by-URL/video-ID flow.
+
+### GitHub Secrets — release signing
+
+Release signing is optional and driven **only** by repository secrets (nothing
+hardcoded, unsigned fallback if absent):
+
+| Secret | Meaning |
+|---|---|
+| `KEYSTORE_BASE64` | Base64 of the release keystore file |
 | `KEYSTORE_PASSWORD` | Keystore password |
 | `KEY_ALIAS` | Signing key alias |
 | `KEY_PASSWORD` | Key password |
 
-- Pushing a tag `v*` (or running it manually) triggers
-  `.github/workflows/release.yml`: unit tests → R8-minified, resource-shrunk
-  `bundleRelease` + `assembleRelease` → GitHub Release.
-- If signing secrets are absent the build still succeeds **unsigned**.
-
-Generate a keystore locally:
+Create the material locally:
 
 ```bash
 keytool -genkeypair -v -keystore release.keystore -alias lumenvid \
   -keyalg RSA -keysize 2048 -validity 10000
-base64 -w0 release.keystore   # -> KEYSTORE_BASE64 secret
+base64 -w0 release.keystore   # -> KEYSTORE_BASE64
 ```
 
-Keep the keystore + passwords out of the repository entirely.
+Push a tag `v*` (or run the workflow manually) and
+`.github/workflows/release.yml` builds the R8-minified, resource-shrunk
+signed AAB + APK and publishes a GitHub Release.
 
-## Testing
+## YouTube API Policy Compliance
 
-- `:domain` — pure JVM JUnit4: timer state machine, daily limit math, queue
-  index bookkeeping, URL parsing, profile-mode parsing, playback logic.
-- `:data` — pure JVM: repository isolation (PROFILE-05), JSON codecs (backup,
-  queue), backup round-trip (ProfileMode included, PIN/API keys excluded).
-- CI runs both suites on every push (`build.yml`) and on `v*` tags
-  (`release.yml`).
+lumenvid is built around the official surfaces, deliberately:
+
+- Official **IFrame embed** in a WebView, using the app's real origin as the
+  document base URL and matching `playerVars.origin` — no fake headers, no
+  user-agent spoofing.
+- Official **YouTube Data API v3** for search and metadata.
+- **No** ad blocking, stream extraction, downloading, or audio-only
+  background play: YouTube playback pauses when backgrounded **unless** the
+  video is visible in Picture-in-Picture.
+- Embed restrictions (errors 101/150/152) are shown honestly with an
+  **Open in YouTube** fallback.
+
+## Testing & Development
+
+- **Requirements:** JDK 17; build in GitHub Actions (this project's dev box is
+  a Raspberry Pi 5 — no local Gradle/Android Studio).
+- **Unit tests (pure JVM):**
+  - `:domain` — Pomodoro timer machine, daily-limit math, queue index
+    bookkeeping, URL/ID parsing, profile-mode parsing, A-B loop/speed logic.
+  - `:data` — per-profile isolation (PROFILE-05), backup round-trip (mode and
+    study preferences travel; PIN hashes and API keys never do), queue JSON
+    codec (cap + malformed-input safety).
+- **CI:** every push runs the test gate + debug build + non-blocking lint
+  (`build.yml`); tags `v*` run the release pipeline (`release.yml`).
+- **Code style:** every user-facing string lives in `strings.xml`; every DAO
+  has an explicit Hilt `@Provides`; every Room schema change needs an explicit
+  migration.

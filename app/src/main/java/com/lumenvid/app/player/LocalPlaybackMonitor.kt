@@ -97,4 +97,8 @@ class LocalPlaybackMonitor @Inject constructor(
     fun next() {
         controller?.seekToNextMediaItem()
     }
+
+    private companion object {
+        const val TAG = "LocalPlaybackMonitor"
+    }
 }

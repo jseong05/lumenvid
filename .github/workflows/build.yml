@@ -16,6 +16,10 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          # Full history + tags: the release notes diff against the previous tag.
+          fetch-depth: 0
+          fetch-tags: true
 
       - name: Check if Android project exists
         id: check_project
@@ -47,29 +51,73 @@ jobs:
         if: steps.check_project.outputs.exists == 'true'
         run: gradle assembleDebug --stacktrace --no-daemon
 
-      - name: Check APK path
-        if: steps.check_project.outputs.exists == 'true'
+      # Phase 8: dated tag + CoverFlow-style release notes.
+      # TAG format: vYYYY.MM.DD-<short-sha> (non-breaking: the rolling
+      # "latest-debug" release is still published alongside it).
+      - name: Prepare release tag + notes
+        if: github.event_name != 'pull_request' && steps.check_project.outputs.exists == 'true'
         run: |
-          ls -lh app/build/outputs/apk/debug/ || find . -name "*.apk"
+          SHORT_SHA=$(git rev-parse --short HEAD)
+          TAG="v$(date -u +%Y.%m.%d)-${SHORT_SHA}"
+          # The current build's tag is created by softprops LATER, so the most
+          # recent existing tag IS the previous release.
+          PREV_TAG=$(git tag --sort=-creatordate | sed -n 1p)
+          RANGE="${PREV_TAG:+${PREV_TAG}..}HEAD"
+          APK_NAME="lumenvid-${TAG}-debug.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "app/build/outputs/apk/debug/${APK_NAME}"
+          {
+            echo "# \`${TAG}\`"
+            echo ""
+            echo "> Study-focused Android video & local media player"
+            echo ""
+            echo "## ✨ Changes since ${PREV_TAG:-the first release}"
+            echo ""
+            git log --pretty=format:"- %s (\`%h\`)" $RANGE
+            echo ""
+            echo ""
+            echo "## 📁 Where it changed (Modified Files)"
+            echo ""
+            echo '```text'
+            git diff --name-status $RANGE
+            echo '```'
+            echo ""
+            echo "## 📦 Release Files"
+            echo ""
+            echo "| File | Description |"
+            echo "|---|---|"
+            echo "| \`${APK_NAME}\` | Android 8.0+ (API 26+) Debug APK · Ready to sideload |"
+          } > release_body.md
+          echo "TAG=${TAG}" >> "$GITHUB_ENV"
+          echo "APK_NAME=${APK_NAME}" >> "$GITHUB_ENV"
 
       - name: Upload Debug APK Artifact
-        if: steps.check_project.outputs.exists == 'true'
+        if: github.event_name != 'pull_request' && steps.check_project.outputs.exists == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: lumenvid-debug-apk
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
 
-      - name: Publish Debug APK to GitHub Releases
+      - name: Publish dated Debug Release
+        if: github.event_name != 'pull_request' && steps.check_project.outputs.exists == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.TAG }}
+          name: "lumenvid ${{ env.TAG }}"
+          body_path: release_body.md
+          prerelease: true
+          files: app/build/outputs/apk/debug/${{ env.APK_NAME }}
+
+      - name: Publish rolling latest-debug Release (kept for convenience)
         if: github.event_name != 'pull_request' && steps.check_project.outputs.exists == 'true'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest-debug
           name: "lumenvid Debug (latest)"
-          body: "Auto-built Debug APK from `${{ github.sha }}`."
+          body: "Rolling latest debug APK — see the dated `v*` releases for notes. Built from `${{ github.sha }}`."
           prerelease: true
           make_latest: true
-          files: app/build/outputs/apk/debug/*.apk
+          files: app/build/outputs/apk/debug/${{ env.APK_NAME }}
 
       # BUILD-02: lint runs LAST and is NON-BLOCKING for now — the first lint pass
       # on a young project usually reports dozens of minor warnings, and blocking
