@@ -1,6 +1,10 @@
 package com.lumenvid.app.ui.player
 
+import android.content.pm.ActivityInfo
+import android.graphics.Color as AndroidColor
 import android.util.Log
+import android.view.View
+import android.view.ViewGroup
 import android.webkit.ConsoleMessage
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
@@ -8,6 +12,7 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -52,6 +57,9 @@ import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.lumenvid.app.LocalIsInPipMode
@@ -62,13 +70,17 @@ import com.lumenvid.app.ui.search.openYouTube
 import com.lumenvid.domain.playback.AbLoopState
 
 /**
- * Phase 5: official YouTube IFrame Player inside a WebView. POLICY COMPLIANCE:
+ * Phase 5/7: official YouTube IFrame Player inside a WebView. POLICY COMPLIANCE:
  *  - official embedded player only; NO ad blocking, NO stream extraction,
  *    NO downloading, NO audio-only background play (paused on ON_PAUSE/ON_STOP
  *    unless in Picture-in-Picture).
- *  - the player viewport is 16:9 at full width (>= 200dp on every supported
- *    screen) and NO custom UI is drawn OVER YouTube's controls — all app
- *    controls (speed, A-B loop, favorite, open-in-YouTube) sit BELOW it.
+ *  - the player viewport fills its 16:9 box at full width (>= 200dp on every
+ *    supported screen) and NO custom UI is drawn OVER YouTube's controls — all
+ *    app controls (speed, A-B loop, favorite, open-in-YouTube, memos) sit
+ *    BELOW it.
+ *  - Phase 7: true HTML5 fullscreen via WebChromeClient custom views
+ *    (immersive + sensor landscape, Back exits), full-bleed PIP, resume-from-
+ *    watch-history, and position flushes on pause/PIP/back.
  */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
@@ -86,6 +98,7 @@ fun YouTubePlayerScreen(
     val memos by viewModel.memos.collectAsState()
     val dailyLimitReached by viewModel.dailyLimitReached.collectAsState()
     val context = LocalContext.current
+    val activity = context as? ComponentActivity
 
     val webViewRef = remember { mutableStateOf<WebView?>(null) }
     // True once the IFrame API reported onReady — gates evaluateJavascript
@@ -104,16 +117,87 @@ fun YouTubePlayerScreen(
         )
     }
 
+    // ---- Phase 7: true HTML5 fullscreen (WebChromeClient custom view) ----
+    val fullScreenView = remember { mutableStateOf<View?>(null) }
+    val fullScreenCallback =
+        remember { mutableStateOf<WebChromeClient.CustomViewCallback?>(null) }
+
+    fun enterFullScreen(view: View, callback: WebChromeClient.CustomViewCallback) {
+        if (fullScreenView.value != null) {
+            callback.onCustomViewHidden()
+            return
+        }
+        fullScreenView.value = view
+        fullScreenCallback.value = callback
+        (activity?.window?.decorView as? ViewGroup)?.addView(
+            view,
+            ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+        view.setBackgroundColor(AndroidColor.BLACK)
+        // Immersive sticky + sensor landscape for the fullscreen session.
+        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        activity?.window?.let { window ->
+            WindowCompat.setDecorFitsSystemWindows(window, false)
+            WindowInsetsControllerCompat(window, window.decorView).apply {
+                hide(WindowInsetsCompat.Type.systemBars())
+                systemBarsBehavior =
+                    WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            }
+        }
+    }
+
+    fun exitFullScreen() {
+        val view = fullScreenView.value ?: return
+        (view.parent as? ViewGroup)?.removeView(view)
+        fullScreenCallback.value?.onCustomViewHidden()
+        fullScreenCallback.value = null
+        fullScreenView.value = null
+        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        activity?.window?.let { window ->
+            WindowInsetsControllerCompat(window, window.decorView)
+                .show(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+
+    fun exitPlayer() {
+        viewModel.flushPosition()
+        onBack()
+    }
+
+    // Single back dispatcher: fullscreen exit first, then flush + leave.
+    BackHandler {
+        if (fullScreenView.value != null) {
+            exitFullScreen()
+        } else {
+            exitPlayer()
+        }
+    }
+
+    // Leaving this screen while fullscreen: tear the custom view down cleanly.
+    DisposableEffect(Unit) {
+        onDispose {
+            fullScreenView.value?.let { view ->
+                (view.parent as? ViewGroup)?.removeView(view)
+            }
+            fullScreenView.value = null
+            fullScreenCallback.value = null
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+    }
+
     // Enable auto-PIP while on this screen only (S+), disable elsewhere.
     DisposableEffect(Unit) {
-        val activity = context as? ComponentActivity
         activity?.setPictureInPictureParams(buildPipParams(autoEnterEnabled = true))
         onDispose {
             activity?.setPictureInPictureParams(buildPipParams(autoEnterEnabled = false))
         }
     }
 
-    // Policy: pause YouTube playback on ON_PAUSE/ON_STOP whenever NOT in PIP.
+    // Policy: pause YouTube playback on ON_PAUSE/ON_STOP whenever NOT in PIP,
+    // and flush the watch position at the same moment.
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(pipMode, lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -122,6 +206,7 @@ fun YouTubePlayerScreen(
                     if (!pipMode) {
                         webViewRef.value?.evaluateJavascript("pauseVideo();", null)
                         webViewRef.value?.onPause()
+                        viewModel.flushPosition()
                     }
                 }
                 Lifecycle.Event.ON_STOP -> {
@@ -154,45 +239,43 @@ fun YouTubePlayerScreen(
         }
     }
 
-    if (pipMode) {
-        // PIP: ONLY the player, nothing else.
-        PlayerWebView(
-            viewModel = viewModel,
-            bridge = bridge,
-            webViewRef = webViewRef
-        )
-        return
-    }
-
+    // NOTE: the WebView stays in the SAME composition slot in normal and PIP
+    // mode (only the controls collapse), so entering/leaving PIP never
+    // recreates the WebView and playback continues seamlessly.
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = title.ifBlank { stringResource(R.string.player_title) },
-                        maxLines = 1
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = stringResource(R.string.back)
+            if (!pipMode) {
+                TopAppBar(
+                    title = {
+                        Text(
+                            text = title.ifBlank { stringResource(R.string.player_title) },
+                            maxLines = 1
                         )
+                    },
+                    navigationIcon = {
+                        IconButton(onClick = ::exitPlayer) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = stringResource(R.string.back)
+                            )
+                        }
+                    },
+                    actions = {
+                        IconButton(onClick = {
+                            viewModel.flushPosition()
+                            (context as? ComponentActivity)
+                                ?.enterPictureInPictureMode(
+                                    buildPipParams(autoEnterEnabled = false)
+                                )
+                        }) {
+                            Icon(
+                                Icons.Filled.PictureInPictureAlt,
+                                contentDescription = stringResource(R.string.enter_pip)
+                            )
+                        }
                     }
-                },
-                actions = {
-                    IconButton(onClick = {
-                        (context as? ComponentActivity)
-                            ?.enterPictureInPictureMode(buildPipParams(autoEnterEnabled = false))
-                    }) {
-                        Icon(
-                            Icons.Filled.PictureInPictureAlt,
-                            contentDescription = stringResource(R.string.enter_pip)
-                        )
-                    }
-                }
-            )
+                )
+            }
         }
     ) { innerPadding ->
         Column(
@@ -201,93 +284,110 @@ fun YouTubePlayerScreen(
                 .padding(innerPadding)
                 .verticalScroll(rememberScrollState())
         ) {
-            PlayerWebView(viewModel = viewModel, bridge = bridge, webViewRef = webViewRef)
+            PlayerWebView(
+                viewModel = viewModel,
+                bridge = bridge,
+                webViewRef = webViewRef,
+                modifier = if (pipMode) {
+                    // PIP window: fill edge-to-edge, no 16:9 letterboxing.
+                    Modifier.fillMaxSize().background(Color.Black)
+                } else {
+                    Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black)
+                },
+                onShowCustomView = ::enterFullScreen,
+                onHideCustomView = ::exitFullScreen
+            )
 
-            // Embed restriction hint (101/150/152): some uploaders disable
-            // embedding — the app NEVER bypasses it (no fake headers, no
-            // stream extraction); the fallback is the official YouTube app.
-            embedError?.let { code ->
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
-                ) {
-                    Text(
-                        text = stringResource(R.string.embed_error_hint, code),
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.padding(12.dp)
-                    )
-                }
-            }
-
-            // Gentle daily-limit note (never force-stops playback).
-            if (dailyLimitReached) {
-                Text(
-                    text = stringResource(R.string.limit_reached),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.tertiary,
-                    modifier = Modifier.padding(horizontal = 16.dp)
-                )
-            }
-
-            // ---- app controls BELOW the player (never overlaid) ----
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    FilledTonalButton(
-                        onClick = { webViewRef.value?.evaluateJavascript("playPause();", null) }
+            if (!pipMode) {
+                // Embed restriction hint (101/150/152): some uploaders disable
+                // embedding — the app NEVER bypasses it (no fake headers, no
+                // stream extraction); the fallback is the official YouTube app.
+                embedError?.let { code ->
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 8.dp)
                     ) {
-                        Text(stringResource(R.string.play_pause))
-                    }
-                    FilledTonalButton(onClick = viewModel::cycleSpeed) {
-                        Text(stringResource(R.string.speed_label, speed))
-                    }
-                    AbLoopButtons(abLoop, viewModel)
-                    Spacer(modifier = Modifier.weight(1f))
-                    IconButton(onClick = viewModel::toggleFavorite) {
-                        Icon(
-                            imageVector = if (isFavorite) {
-                                Icons.Filled.Favorite
-                            } else {
-                                Icons.Filled.FavoriteBorder
-                            },
-                            contentDescription = stringResource(R.string.toggle_favorite),
-                            tint = if (isFavorite) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            }
+                        Text(
+                            text = stringResource(R.string.embed_error_hint, code),
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.padding(12.dp)
                         )
                     }
                 }
-                OutlinedButton(
-                    onClick = { openYouTube(context, buildStubVideo(viewModel.videoId)) },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(Icons.Filled.OpenInNew, contentDescription = null)
+
+                // Gentle daily-limit note (never force-stops playback).
+                if (dailyLimitReached) {
                     Text(
-                        stringResource(R.string.open_in_youtube),
-                        modifier = Modifier.padding(start = 8.dp)
+                        text = stringResource(R.string.limit_reached),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.tertiary,
+                        modifier = Modifier.padding(horizontal = 16.dp)
                     )
                 }
 
-                // Phase 6: timestamped study memos — BELOW the controls, never
-                // overlaying YouTube's player chrome.
-                MemoSection(
-                    memos = memos,
-                    onAdd = viewModel::addMemoAtCurrentTime,
-                    onDelete = viewModel::deleteMemo,
-                    onSeek = { timestampMs ->
-                        viewModel.requestSeekTo(timestampMs / 1000L)
+                // ---- app controls BELOW the player (never overlaid) ----
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FilledTonalButton(
+                            onClick = {
+                                webViewRef.value
+                                    ?.evaluateJavascript("playPause();", null)
+                            }
+                        ) {
+                            Text(stringResource(R.string.play_pause))
+                        }
+                        FilledTonalButton(onClick = viewModel::cycleSpeed) {
+                            Text(stringResource(R.string.speed_label, speed))
+                        }
+                        AbLoopButtons(abLoop, viewModel)
+                        Spacer(modifier = Modifier.weight(1f))
+                        IconButton(onClick = viewModel::toggleFavorite) {
+                            Icon(
+                                imageVector = if (isFavorite) {
+                                    Icons.Filled.Favorite
+                                } else {
+                                    Icons.Filled.FavoriteBorder
+                                },
+                                contentDescription = stringResource(R.string.toggle_favorite),
+                                tint = if (isFavorite) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                }
+                            )
+                        }
                     }
-                )
+                    OutlinedButton(
+                        onClick = { openYouTube(context, buildStubVideo(viewModel.videoId)) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Filled.OpenInNew, contentDescription = null)
+                        Text(
+                            stringResource(R.string.open_in_youtube),
+                            modifier = Modifier.padding(start = 8.dp)
+                        )
+                    }
+
+                    // Phase 6: timestamped study memos — BELOW the controls,
+                    // never overlaying YouTube's player chrome.
+                    MemoSection(
+                        memos = memos,
+                        onAdd = viewModel::addMemoAtCurrentTime,
+                        onDelete = viewModel::deleteMemo,
+                        onSeek = { timestampMs ->
+                            viewModel.requestSeekTo(timestampMs / 1000L)
+                        }
+                    )
+                }
             }
         }
     }
@@ -314,7 +414,10 @@ private fun AbLoopButtons(abLoop: AbLoopState, viewModel: YouTubePlayerViewModel
 private fun PlayerWebView(
     viewModel: YouTubePlayerViewModel,
     bridge: PlayerJsBridge,
-    webViewRef: MutableState<WebView?>
+    webViewRef: MutableState<WebView?>,
+    modifier: Modifier,
+    onShowCustomView: (View, WebChromeClient.CustomViewCallback) -> Unit,
+    onHideCustomView: () -> Unit
 ) {
     AndroidView(
         factory = { ctx ->
@@ -326,8 +429,9 @@ private fun PlayerWebView(
                 // Everything the player loads is HTTPS; no mixed content.
                 settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                 webViewClient = WebViewClient()
-                // Debug-only console piping: shows YouTube's exact embed error /
-                // origin warnings in `adb logcat -s YTPlayer`. No sensitive data.
+                // Debug console piping + true HTML5 fullscreen support:
+                // YouTube's native fullscreen button spawns a custom view that
+                // we host over the Activity window (immersive + landscape).
                 webChromeClient = object : WebChromeClient() {
                     override fun onConsoleMessage(message: ConsoleMessage): Boolean {
                         Log.d(
@@ -336,6 +440,18 @@ private fun PlayerWebView(
                                 " (${message.sourceId()}:${message.lineNumber()})"
                         )
                         return true
+                    }
+
+                    override fun onShowCustomView(
+                        view: View?,
+                        callback: CustomViewCallback?
+                    ) {
+                        if (view == null || callback == null) return
+                        onShowCustomView(view, callback)
+                    }
+
+                    override fun onHideCustomView() {
+                        onHideCustomView()
                     }
                 }
                 addJavascriptInterface(bridge, BRIDGE_NAME)
@@ -361,10 +477,7 @@ private fun PlayerWebView(
             webViewRef.value = null
             webView.destroy()
         },
-        modifier = Modifier
-            .fillMaxWidth()
-            .aspectRatio(16f / 9f) // 16:9 viewport, full width (>= 200dp)
-            .background(Color.Black)
+        modifier = modifier
     )
 }
 
@@ -427,8 +540,18 @@ private fun buildPlayerHtml(videoId: String): String = """
 <head>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="referrer" content="strict-origin-when-cross-origin">
+<style>
+  html, body, #player, iframe {
+    margin: 0; padding: 0;
+    width: 100%; height: 100%;
+    overflow: hidden;
+    background: #000;
+    border: 0;
+  }
+  body { position: fixed; inset: 0; }
+</style>
 </head>
-<body style="margin:0;padding:0;background:#000;">
+<body>
 <div id="player"></div>
 <script src="https://www.youtube.com/iframe_api"></script>
 <script>

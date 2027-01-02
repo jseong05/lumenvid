@@ -72,6 +72,13 @@ class YouTubePlayerViewModel @Inject constructor(
     private val _dailyLimitReached = MutableStateFlow(false)
     val dailyLimitReached: StateFlow<Boolean> = _dailyLimitReached.asStateFlow()
 
+    /**
+     * Phase 7: resume position (seconds) read from watch history; consumed
+     * once in [onPlayerReady] via the normal seek-request path. Declared
+     * BEFORE init — every flow this class touches must be.
+     */
+    private val _resumeSeconds = MutableStateFlow(0L)
+
     /** Last currentTime reported by the bridge (thread-safe holder). */
     private val lastKnownTime = MutableStateFlow(0L)
     private var lastSavedPositionSeconds = -1L
@@ -92,6 +99,11 @@ class YouTubePlayerViewModel @Inject constructor(
                     .firstOrNull { it.videoId == videoId }
                 _videoTitle.value = meta?.title.orEmpty()
                 _isFavorite.value = contentRepository.isFavorite(profileId, videoId)
+                // Phase 7: resume where the user left off. The seek is issued
+                // from onPlayerReady (once the player can accept seekTo).
+                meta?.lastPositionMs?.let { ms ->
+                    if (ms > 5_000L) _resumeSeconds.value = ms / 1000L
+                }
                 // NOTE: no re-recordWatch() here — the row already exists and the
                 // REPLACE upsert with lastPositionMs=0 would wipe the resume
                 // position. Position is saved by savePosition() below.
@@ -107,6 +119,16 @@ class YouTubePlayerViewModel @Inject constructor(
     // ---- JS bridge callbacks ----
 
     fun onPlayerReady() {
+        // Phase 7: resume playback from the saved watch position, once, before
+        // anything else. Skip when the video was finished last time.
+        val resume = _resumeSeconds.value
+        if (resume > 5) {
+            val duration = _durationSeconds.value
+            if (duration == 0L || resume < duration - 10) {
+                _seekRequest.value = resume
+            }
+            _resumeSeconds.value = 0
+        }
         val speed = _playbackSpeed.value
         if (speed != PlaybackSpeed.DEFAULT) {
             // Re-assert persisted speed; UI observes playbackSpeed too.
@@ -117,6 +139,10 @@ class YouTubePlayerViewModel @Inject constructor(
     fun onStateChanged(ytState: Int) {
         if (ytState == YT_STATE_ENDED) {
             savePosition(_durationSeconds.value)
+        }
+        // Phase 7: flush the position immediately when the user pauses.
+        if (ytState == YT_STATE_PAUSED) {
+            savePosition(lastKnownTime.value)
         }
     }
 
@@ -264,6 +290,15 @@ class YouTubePlayerViewModel @Inject constructor(
         }
     }
 
+    /**
+     * Phase 7: persist the authoritative current position NOW (PIP enter,
+     * pause, back navigation, background). Uses the last bridge tick, which
+     * fires every 500 ms.
+     */
+    fun flushPosition() {
+        savePosition(lastKnownTime.value)
+    }
+
     private fun _videoMeta(): YouTubeVideo {
         val title = _videoTitle.value
         val duration = _durationSeconds.value
@@ -299,5 +334,6 @@ class YouTubePlayerViewModel @Inject constructor(
         const val VIDEO_ID_KEY = "videoId"
         const val SAVE_INTERVAL_SECONDS = 5L
         const val YT_STATE_ENDED = 0
+        const val YT_STATE_PAUSED = 2
     }
 }
