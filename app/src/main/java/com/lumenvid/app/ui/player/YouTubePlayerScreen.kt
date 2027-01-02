@@ -88,12 +88,19 @@ fun YouTubePlayerScreen(
     val context = LocalContext.current
 
     val webViewRef = remember { mutableStateOf<WebView?>(null) }
+    // True once the IFrame API reported onReady — gates evaluateJavascript
+    // calls (setRate/seekTo) that would otherwise hit the page before its
+    // <script> defined the helper functions ("setRate is not defined").
+    val pageReady = remember { mutableStateOf(false) }
     val bridge = remember {
         PlayerJsBridge(
-            onReady = viewModel::onPlayerReady,
-            onStateChanged = viewModel::onStateChanged,
-            onCurrentTime = viewModel::onCurrentTime,
-            onError = viewModel::onError
+            onReadyCallback = {
+                pageReady.value = true
+                viewModel.onPlayerReady()
+            },
+            onStateChangedCallback = viewModel::onStateChanged,
+            onCurrentTimeCallback = viewModel::onCurrentTime,
+            onErrorCallback = viewModel::onError
         )
     }
 
@@ -132,15 +139,19 @@ fun YouTubePlayerScreen(
         }
     }
 
-    // Push JS commands from state.
+    // Push JS commands from state — only once the page's helper functions exist.
     LaunchedEffect(seekRequest) {
         seekRequest?.let { seconds ->
-            webViewRef.value?.evaluateJavascript("seekTo($seconds);", null)
+            if (pageReady.value) {
+                webViewRef.value?.evaluateJavascript("seekTo($seconds);", null)
+            }
             viewModel.clearSeekRequest()
         }
     }
     LaunchedEffect(speed) {
-        webViewRef.value?.evaluateJavascript("setRate($speed);", null)
+        if (pageReady.value) {
+            webViewRef.value?.evaluateJavascript("setRate($speed);", null)
+        }
     }
 
     if (pipMode) {
@@ -357,33 +368,39 @@ private fun PlayerWebView(
     )
 }
 
-/** JS <-> Kotlin bridge. Called from WebView threads — callbacks must be thread-safe. */
+/**
+ * JS <-> Kotlin bridge. Called from WebView threads — callbacks must be
+ * thread-safe. Callback properties carry a *Callback suffix: an unqualified
+ * `onReady()` inside the class resolves to the MEMBER FUNCTION (member beats
+ * property-invoke), which made the old bridge recurse into itself and die with
+ * a StackOverflowError on every onReady (device-confirmed via logcat).
+ */
 class PlayerJsBridge(
-    private val onReady: () -> Unit,
-    private val onStateChanged: (Int) -> Unit,
-    private val onCurrentTime: (currentSeconds: Long, durationSeconds: Long) -> Unit,
-    private val onError: (Int) -> Unit
+    private val onReadyCallback: () -> Unit,
+    private val onStateChangedCallback: (Int) -> Unit,
+    private val onCurrentTimeCallback: (currentSeconds: Long, durationSeconds: Long) -> Unit,
+    private val onErrorCallback: (Int) -> Unit
 ) {
     @JavascriptInterface
     fun onReady() {
-        onReady()
+        onReadyCallback()
     }
 
     @JavascriptInterface
     fun onState(state: String) {
-        onStateChanged(state.toIntOrNull() ?: -1)
+        onStateChangedCallback(state.toIntOrNull() ?: -1)
     }
 
     @JavascriptInterface
     fun onCurrentTime(current: String, duration: String) {
         val currentSeconds = (current.toDoubleOrNull() ?: 0.0).toLong()
         val durationSeconds = (duration.toDoubleOrNull() ?: 0.0).toLong()
-        onCurrentTime(currentSeconds, durationSeconds)
+        onCurrentTimeCallback(currentSeconds, durationSeconds)
     }
 
     @JavascriptInterface
     fun onError(code: String) {
-        onError(code.toIntOrNull() ?: -1)
+        onErrorCallback(code.toIntOrNull() ?: -1)
     }
 }
 
