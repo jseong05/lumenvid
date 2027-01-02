@@ -179,3 +179,10 @@
 
 ## 2027-01-03 (CI red fix) — GLM 5.3 Flash (nvidia/z-ai/glm-5.3-flash)
 - eaa59bf CI failed at Build Debug APK: LocalPlayerScreen used remember/mutableStateOf/setValue without imports (file previously had no local Compose state). Imports added; pushed again.
+
+## 2027-01-03 01:00 KST (day close) — GLM 5.3 Flash (nvidia/z-ai/glm-5.3-flash)
+- Day-closed: working tree CLEAN, HEAD 97f5469 == origin/main, CI GREEN, latest dated APK (v2027.01.02-97f5469) installed on main phone.
+- On-device verified today: YouTube embed playback (no 152), resume (160->168s, DB-confirmed), position flush on back, PIP playback, WAKE_LOCK granted (dumpsys), MediaStore browser renders, cold start, profile create/enter.
+- Root-caused & fixed today: embed 152-4 (honest app origin), bridge onReady StackOverflow, HomeViewModel init-order NPE, LocalMediaService missing MediaSessionService intent-filter (local playback dead since Phase 5), WAKE_LOCK permission crash, LocalPlayerScreen missing runtime imports.
+- Pending for next session: local-playback final confirmation on main phone (WAKE_LOCK fix), YouTube fullscreen button thumb test, S4/LineageOS(12) spare rig setup + regression script, signing secrets.
+- RULE CONFIRMED: every push to main triggers Android build + release publish (build.yml) — no manual build ever needed.

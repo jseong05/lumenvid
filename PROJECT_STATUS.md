@@ -1,17 +1,18 @@
 # PROJECT_STATUS.md
 
-Status: Phase 8 release-readiness pass — UNCOMMITTED working tree awaiting Lumen's review
-Updated: 2027-01-03 (session 14 — 4 UX upgrades)
+Status: Phase 8 COMPLETE + live-device verified; day closed 2027-01-03 01:00 KST
+Updated: 2027-01-03 (session 15 — day close)
 Last Model: nvidia/z-ai/glm-5.3-flash
-Goal: quality/UX polish + release readiness (R8, signing-ready, release CI); all changes local
-Current: working tree holds Phase 8 pass — PIP fix, queue persistence, mini Now-Playing bar, M3/a11y polish, R8+signing+release.yml, tests, README
-Completed (this pass, uncommitted):
-  - PIP regression fix: ON_PAUSE/ON_STOP decide via REAL Activity.isInPictureInPictureMode inside a posted runnable (stale Compose flag caused pause-during-PIP); position flush on pause/background
-  - Fullscreen + toggle flushes: flushPosition() on enter/exit fullscreen; verified immersive+landscape+Back path
-  - Local queue persistence: domain LocalQueueTrack/Snapshot; repo get/save via per-profile DataStore JSON (LocalQueueSnapshotCodec, cap 50, malformed->null); LocalPlayerViewModel restores on init, rebuilds playlist on connect (revoked SAF URIs skipped), persists on append/remove/transition/stop
-  - Mini Now-Playing bar: LocalPlaybackMonitor (@Singleton, own MediaController), MiniNowPlayingViewModel/Bar; shown on Home/Search/Library/Settings + tablet layout; play-pause/next/tap-to-open
-  - M3/a11y polish: empty states (picker + library sections) icon-led, timer presets moved to strings (timer_preset_25_5/50_10), icon imports fixed (Star/Person), contentDescription audit clean, zero hardcoded colors outside presets, zero hardcoded user-facing Text literals
-  - Release readiness: isMinify+isShrinkResources on release; signing purely from env (KEYSTORE_PATH/PASSWORD/ALIAS/PASSWORD, unsigned fallback); app/proguard-rules.pro (JS bridge, kotlinx.serialization, Room, Coil/Media3 dontwarn); .github/workflows/release.yml (v* tags + workflow_dispatch, tests first, artifact + GitHub Release)
-  - Tests: LocalQueueSnapshotCodecTest (6), backup round-trip tests (+2: profile_mode/study prefs + queue JSON verbatim; api_key never in backup); README.md written
-Blockers: none — awaiting review; CI will validate on next push
-Next (manual, on your return): review diff -> commit/push; add signing secrets (KEYSTORE_BASE64/KEYSTORE_PASSWORD/KEY_ALIAS/KEY_PASSWORD) for signed releases; personal YouTube API key on device; verify R8 build once
+Goal: policy-compliant playback + study tooling + release readiness; all work committed & pushed
+Current: HEAD 97f5469 on origin/main; working tree CLEAN; CI green; latest APK v2027.01.02-97f5469 installed on main phone (SM-F741N)
+Completed:
+  - Phase 8 (all committed 33871d5..97f5469): MediaStore device browser (scoped permissions, IO query, Coil art), deferred POST_NOTIFICATIONS, dialog mode chips (General/Study/Music), share-to-lumenvid (ACTION_SEND -> active profile -> embedded player), local queue persistence (DataStore JSON, cap 50, revoked-URI safe), mini Now-Playing bar, R8 + env-only signing + release.yml, stale-asset pruning in build.yml, README rewrite
+  - Live-device fixes (root-caused via adb): MediaSessionService intent-filter (local playback dead since Phase 5), WAKE_LOCK permission (play() SecurityException crash), HomeViewModel init order NPE, bridge onReady self-recursion, embed 152-4 honest-origin fix, icon/color pickers LazyRow
+  - On-device VERIFIED: embed plays w/o 152, resume 160s->168s (DB-confirmed), position flush on back, PIP enter + playback in PIP, WAKE_LOCK granted (dumpsys), MediaStore browser renders, cold start clean
+Blockers: none
+Next (Lumen's list):
+  1. MAIN PHONE: Local tab -> tap a device track -> confirm playback (WAKE_LOCK fix final check) -> queue persistence -> mini bar
+  2. YouTube fullscreen button manual thumb test
+  3. Tomorrow: spare S4 (LineageOS 12) -> automation rig + regression script (agreed)
+  4. Signing secrets (KEYSTORE_BASE64 etc) when ready for signed releases
+Rule: every push to main auto-builds Android APK + publishes to Releases (build.yml) — confirmed working all session
