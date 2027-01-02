@@ -6,6 +6,8 @@ import com.lumenvid.data.db.FavoriteVideoEntity
 import com.lumenvid.data.db.PlaylistDao
 import com.lumenvid.data.db.PlaylistEntity
 import com.lumenvid.data.db.PlaylistItemEntity
+import com.lumenvid.data.db.StudyMemoDao
+import com.lumenvid.data.db.StudyMemoEntity
 import com.lumenvid.data.db.SubscribedChannelDao
 import com.lumenvid.data.db.SubscribedChannelEntity
 import com.lumenvid.data.db.WatchHistoryDao
@@ -13,6 +15,7 @@ import com.lumenvid.data.db.WatchHistoryEntity
 import com.lumenvid.domain.model.FavoriteVideo
 import com.lumenvid.domain.model.Playlist
 import com.lumenvid.domain.model.PlaylistItemVideo
+import com.lumenvid.domain.model.StudyMemo
 import com.lumenvid.domain.model.SubscribedChannel
 import com.lumenvid.domain.model.WatchHistoryItem
 import com.lumenvid.domain.model.YouTubeVideo
@@ -31,6 +34,7 @@ class ProfileContentRepositoryImpl @Inject constructor(
     private val subscribedChannelDao: SubscribedChannelDao,
     private val playlistDao: PlaylistDao,
     private val watchHistoryDao: WatchHistoryDao,
+    private val studyMemoDao: StudyMemoDao,
     private val profileDataStore: ProfileDataStore
 ) : ProfileContentRepository {
 
@@ -186,10 +190,102 @@ class ProfileContentRepositoryImpl @Inject constructor(
         profileDataStore.saveString(profileId, KEY_SHORTS_FILTER, enabled.toString())
     }
 
+    // ---- Study memos (Phase 6, PROFILE-05) ----
+
+    override suspend fun getMemos(profileId: String): List<StudyMemo> =
+        studyMemoDao.getAll(profileId).map { it.toDomain() }
+
+    override suspend fun getMemosForMedia(profileId: String, mediaKey: String): List<StudyMemo> =
+        studyMemoDao.getByMedia(profileId, mediaKey).map { it.toDomain() }
+
+    override suspend fun addMemo(
+        profileId: String,
+        mediaKey: String,
+        timestampMs: Long,
+        content: String,
+        folder: String
+    ): StudyMemo {
+        val now = System.currentTimeMillis()
+        val id = studyMemoDao.insert(
+            StudyMemoEntity(
+                profileId = profileId,
+                mediaKey = mediaKey,
+                timestampMs = timestampMs.coerceAtLeast(0L),
+                content = content.trim(),
+                folder = folder.trim(),
+                createdAt = now,
+                updatedAt = now
+            )
+        )
+        return StudyMemo(
+            id = id,
+            mediaKey = mediaKey,
+            timestampMs = timestampMs.coerceAtLeast(0L),
+            content = content.trim(),
+            folder = folder.trim(),
+            createdAt = now,
+            updatedAt = now
+        )
+    }
+
+    override suspend fun updateMemoContent(
+        profileId: String,
+        memoId: Long,
+        content: String,
+        folder: String
+    ) {
+        studyMemoDao.updateContent(
+            profileId = profileId,
+            memoId = memoId,
+            content = content.trim(),
+            folder = folder.trim(),
+            updatedAt = System.currentTimeMillis()
+        )
+    }
+
+    override suspend fun deleteMemo(profileId: String, memoId: Long) {
+        studyMemoDao.delete(profileId, memoId)
+    }
+
+    // ---- Study usage (Phase 6, per-profile DataStore) ----
+
+    override suspend fun getDailyWatchLimitMinutes(profileId: String): Int =
+        profileDataStore.readString(profileId, KEY_DAILY_LIMIT, DEFAULT_LIMIT)
+            .toIntOrNull()?.coerceAtLeast(0) ?: 0
+
+    override suspend fun setDailyWatchLimitMinutes(profileId: String, minutes: Int) {
+        profileDataStore.saveString(profileId, KEY_DAILY_LIMIT, minutes.coerceAtLeast(0).toString())
+    }
+
+    override suspend fun getWatchSecondsToday(profileId: String, dayKey: String): Int {
+        if (profileDataStore.readString(profileId, KEY_WATCH_DAY, "") != dayKey) return 0
+        return profileDataStore.readString(profileId, KEY_WATCH_SECONDS, "0")
+            .toIntOrNull()?.coerceAtLeast(0) ?: 0
+    }
+
+    override suspend fun addWatchSecondsToday(profileId: String, dayKey: String, seconds: Int) {
+        val storedDay = profileDataStore.readString(profileId, KEY_WATCH_DAY, "")
+        val current = if (storedDay == dayKey) {
+            profileDataStore.readString(profileId, KEY_WATCH_SECONDS, "0").toIntOrNull() ?: 0
+        } else {
+            0 // day rolled over -> fresh counter
+        }
+        profileDataStore.saveString(profileId, KEY_WATCH_DAY, dayKey)
+        profileDataStore.saveString(
+            profileId,
+            KEY_WATCH_SECONDS,
+            (current + seconds.coerceAtLeast(0)).toString()
+        )
+    }
+
     private companion object {
         const val KEY_RECOMMENDATIONS = "study_recommendations_enabled"
         const val KEY_SHORTS_FILTER = "study_shorts_filter_enabled"
+        const val KEY_DAILY_LIMIT = "study_daily_watch_limit_minutes"
+        const val KEY_WATCH_DAY = "study_watch_day"
+        const val KEY_WATCH_SECONDS = "study_watch_seconds"
         const val DEFAULT_OFF = "false"
+        const val DEFAULT_LIMIT = "0"
     }
 
     // ---- mappers ----
@@ -233,5 +329,15 @@ class ProfileContentRepositoryImpl @Inject constructor(
         thumbnailUrl = thumbnailUrl,
         lastPositionMs = lastPositionMs,
         watchedAt = watchedAt
+    )
+
+    private fun StudyMemoEntity.toDomain() = StudyMemo(
+        id = id,
+        mediaKey = mediaKey,
+        timestampMs = timestampMs,
+        content = content,
+        folder = folder,
+        createdAt = createdAt,
+        updatedAt = updatedAt
     )
 }

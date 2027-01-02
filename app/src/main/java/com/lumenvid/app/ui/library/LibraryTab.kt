@@ -19,6 +19,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
@@ -102,6 +103,11 @@ fun LibraryTab(
                 onClick = { viewModel.selectSection(LibrarySection.HISTORY) },
                 label = { Text(stringResource(R.string.section_history)) }
             )
+            FilterChip(
+                selected = state.section == LibrarySection.MEMOS,
+                onClick = { viewModel.selectSection(LibrarySection.MEMOS) },
+                label = { Text(stringResource(R.string.section_memos)) }
+            )
         }
 
         actionMessage?.let { message ->
@@ -162,6 +168,10 @@ fun LibraryTab(
                     state.section == LibrarySection.SUBSCRIPTIONS -> subscriptionsItems(
                         subscriptions = state.subscriptions,
                         onUnsubscribe = viewModel::unsubscribeChannel
+                    )
+                    state.section == LibrarySection.MEMOS -> memosItems(
+                        memos = state.memos,
+                        onDelete = viewModel::deleteMemo
                     )
                     else -> historyItems(
                         history = state.history,
@@ -372,6 +382,47 @@ private fun androidx.compose.foundation.lazy.LazyListScope.subscriptionsItems(
                 }
                 androidx.compose.material3.OutlinedButton(onClick = { onUnsubscribe(channel.channelId) }) {
                     Text(stringResource(R.string.subscribed))
+                }
+            }
+        }
+    }
+}
+
+/** Phase 6: timestamped study memos across all media (PROFILE-05 scoped). */
+private fun androidx.compose.foundation.lazy.LazyListScope.memosItems(
+    memos: List<com.lumenvid.domain.model.StudyMemo>,
+    onDelete: (Long) -> Unit
+) {
+    if (memos.isEmpty()) {
+        item { EmptySectionText(stringRes = R.string.empty_memos) }
+    }
+    items(memos, key = { it.id }) { memo ->
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(12.dp)
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    AssistChip(
+                        onClick = {},
+                        label = { Text(formatDuration(memo.timestampMs / 1000L)) }
+                    )
+                    Text(
+                        text = memo.mediaKey,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 2.dp)
+                    )
+                    Text(
+                        text = memo.content,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
+                }
+                IconButton(onClick = { onDelete(memo.id) }) {
+                    Icon(Icons.Filled.Delete, contentDescription = stringResource(R.string.delete))
                 }
             }
         }

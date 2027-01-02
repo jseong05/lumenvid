@@ -8,6 +8,8 @@ import com.lumenvid.data.db.PlaylistEntity
 import com.lumenvid.data.db.PlaylistItemEntity
 import com.lumenvid.data.db.ProfileDao
 import com.lumenvid.data.db.ProfileEntity
+import com.lumenvid.data.db.StudyMemoDao
+import com.lumenvid.data.db.StudyMemoEntity
 import com.lumenvid.data.db.SubscribedChannelDao
 import com.lumenvid.data.db.SubscribedChannelEntity
 import com.lumenvid.data.db.WatchHistoryDao
@@ -209,5 +211,46 @@ internal class FakeWatchHistoryDao : WatchHistoryDao {
 
     override suspend fun clear(profileId: String) {
         rows.entries.removeIf { it.value.profileId == profileId }
+    }
+}
+
+/** Mirrors the real StudyMemoDao SQL: every statement is profileId-scoped. */
+internal class FakeStudyMemoDao : StudyMemoDao {
+    val rows = linkedMapOf<Long, StudyMemoEntity>()
+    private var nextId = 1L
+
+    override suspend fun getAll(profileId: String): List<StudyMemoEntity> =
+        rows.values
+            .filter { it.profileId == profileId }
+            .sortedByDescending { it.createdAt }
+
+    override suspend fun getByMedia(profileId: String, mediaKey: String): List<StudyMemoEntity> =
+        rows.values
+            .filter { it.profileId == profileId && it.mediaKey == mediaKey }
+            .sortedBy { it.timestampMs }
+
+    override suspend fun insert(entity: StudyMemoEntity): Long {
+        val id = nextId
+        nextId++
+        rows[id] = entity.copy(id = id)
+        return id
+    }
+
+    override suspend fun updateContent(
+        profileId: String,
+        memoId: Long,
+        content: String,
+        folder: String,
+        updatedAt: Long
+    ) {
+        val existing = rows[memoId] ?: return
+        if (existing.profileId != profileId) return // scoping contract under test
+        rows[memoId] = existing.copy(content = content, folder = folder, updatedAt = updatedAt)
+    }
+
+    override suspend fun delete(profileId: String, memoId: Long) {
+        val existing = rows[memoId] ?: return
+        if (existing.profileId != profileId) return // scoping contract under test
+        rows.remove(memoId)
     }
 }

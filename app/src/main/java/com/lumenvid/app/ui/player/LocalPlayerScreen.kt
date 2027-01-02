@@ -3,6 +3,7 @@ package com.lumenvid.app.ui.player
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,9 +15,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PictureInPictureAlt
@@ -40,7 +43,10 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -68,6 +74,8 @@ fun LocalPlayerScreen(
     val abLoop by viewModel.abLoop.collectAsState()
     val speed by viewModel.playbackSpeed.collectAsState()
     val controller by viewModel.controllerFlow.collectAsState()
+    val memos by viewModel.memos.collectAsState()
+    val dailyLimitReached by viewModel.dailyLimitReached.collectAsState()
     val context = LocalContext.current
 
     // SAF picker — user-owned files only, zero storage permissions.
@@ -179,6 +187,25 @@ fun LocalPlayerScreen(
 
             AbLoopControls(abLoop = abLoop, viewModel = viewModel, enabled = uiState.hasMedia)
 
+            // Gentle daily-limit note (never force-stops playback).
+            if (dailyLimitReached) {
+                Text(
+                    text = stringResource(R.string.limit_reached),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.tertiary
+                )
+            }
+
+            // Phase 6: timestamped study memos for the current media.
+            if (uiState.hasMedia) {
+                MemoSection(
+                    memos = memos,
+                    onAdd = viewModel::addMemoAtCurrentTime,
+                    onDelete = viewModel::deleteMemo,
+                    onSeek = viewModel::seekToMs
+                )
+            }
+
             // Pick file + background behavior note.
             Button(
                 onClick = {
@@ -231,17 +258,58 @@ private fun LocalAudioCard(uiState: LocalPlayerUiState) {
             containerColor = MaterialTheme.colorScheme.surfaceVariant
         )
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text(
-                text = uiState.fileName.ifBlank { stringResource(R.string.no_media_selected) },
-                style = MaterialTheme.typography.titleMedium
-            )
-            Text(
-                text = stringResource(R.string.local_audio_playing),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 4.dp)
-            )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(16.dp)
+        ) {
+            // Album art (extracted embeddedPicture) or a clean music placeholder.
+            val art = uiState.albumArt
+            if (art != null) {
+                Image(
+                    bitmap = art.asImageBitmap(),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(72.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(72.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(MaterialTheme.colorScheme.surface),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Filled.MusicNote,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(32.dp)
+                    )
+                }
+            }
+            Column(modifier = Modifier.padding(start = 12.dp)) {
+                val title = uiState.trackTitle.ifBlank {
+                    uiState.fileName.ifBlank { stringResource(R.string.no_media_selected) }
+                }
+                Text(text = title, style = MaterialTheme.typography.titleMedium)
+                val artist = uiState.artist.ifBlank {
+                    stringResource(R.string.artist_unknown)
+                }
+                Text(
+                    text = artist,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 2.dp)
+                )
+                Text(
+                    text = stringResource(R.string.local_audio_playing),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp)
+                )
+            }
         }
     }
 }

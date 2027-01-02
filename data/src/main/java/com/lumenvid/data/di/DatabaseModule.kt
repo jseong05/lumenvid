@@ -5,6 +5,7 @@ import com.lumenvid.data.db.FavoriteVideoDao
 import com.lumenvid.data.db.LumenvidDatabase
 import com.lumenvid.data.db.PlaylistDao
 import com.lumenvid.data.db.ProfileDao
+import com.lumenvid.data.db.StudyMemoDao
 import com.lumenvid.data.db.SubscribedChannelDao
 import com.lumenvid.data.db.WatchHistoryDao
 import dagger.Module
@@ -27,7 +28,11 @@ object DatabaseModule {
             LumenvidDatabase::class.java,
             "lumenvid_database"
         )
-            .addMigrations(LumenvidDatabase.MIGRATION_1_2, LumenvidDatabase.MIGRATION_2_3)
+            .addMigrations(
+                LumenvidDatabase.MIGRATION_1_2,
+                LumenvidDatabase.MIGRATION_2_3,
+                LumenvidDatabase.MIGRATION_3_4
+            )
             .build()
     }
 
@@ -59,5 +64,11 @@ object DatabaseModule {
     @Provides
     fun provideWatchHistoryDao(database: LumenvidDatabase): WatchHistoryDao {
         return database.watchHistoryDao()
+    }
+
+    @Singleton
+    @Provides
+    fun provideStudyMemoDao(database: LumenvidDatabase): StudyMemoDao {
+        return database.studyMemoDao()
     }
 }

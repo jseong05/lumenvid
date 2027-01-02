@@ -9,7 +9,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Person
@@ -41,6 +43,8 @@ import com.lumenvid.app.R
 import com.lumenvid.app.ui.library.LibraryTab
 import com.lumenvid.app.ui.search.SearchTab
 import com.lumenvid.app.ui.settings.SettingsTab
+import com.lumenvid.app.ui.study.StudySection
+import com.lumenvid.app.ui.study.StudyViewModel
 import com.lumenvid.domain.model.Profile
 
 private data class HomeTab(val labelRes: Int, val statusRes: Int, val icon: androidx.compose.ui.graphics.vector.ImageVector)
@@ -190,7 +194,7 @@ private fun HomeScreenContent(
     }
 }
 
-/** Home tab: dark-mode toggle, switch profile, phase status. */
+/** Home tab: dark-mode toggle, switch profile, phase status + Phase 6 study tools. */
 @Composable
 private fun HomeTabContent(
     profile: Profile,
@@ -199,9 +203,12 @@ private fun HomeTabContent(
     onSwitchProfile: () -> Unit,
     statusRes: Int
 ) {
+    // Scoped to the home nav entry's SavedStateHandle (profileId), same as HomeViewModel.
+    val studyViewModel: StudyViewModel = hiltViewModel()
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp)
     ) {
         Row(
@@ -237,6 +244,11 @@ private fun HomeTabContent(
                 modifier = Modifier.padding(16.dp)
             )
         }
+        // Phase 6: Pomodoro study timer + gentle daily watch limit.
+        StudySection(
+            viewModel = studyViewModel,
+            modifier = Modifier.padding(top = 16.dp, bottom = 24.dp)
+        )
     }
 }
 

@@ -162,4 +162,37 @@
     <string name="no_media_selected">No file selected yet.</string>
     <string name="local_audio_playing">Playing as background audio — controls stay in the notification.</string>
     <string name="local_background_note">Local playback keeps running when the screen is off or the app is in the background (YouTube embed pauses by policy).</string>
+    <string name="artist_unknown">Unknown artist</string>
+
+    <!-- Phase 5.1: embed restriction hint (error 101/150/152) -->
+    <string name="embed_error_hint">This video can\'t be played here — the uploader disabled embedding (error %1$d). Open it in YouTube instead.</string>
+
+    <!-- Phase 6: study memos -->
+    <string name="section_memos">Memos</string>
+    <string name="empty_memos">No study memos yet — add them while watching.</string>
+    <string name="memo_section_title">Study memos</string>
+    <string name="memo_add_hint">Memo note</string>
+    <string name="memo_add">Add memo</string>
+    <string name="memo_empty_media">No memos for this media yet — type a note and tap Add.</string>
+
+    <!-- Phase 6: study timer -->
+    <string name="timer_section_title">Study timer</string>
+    <string name="timer_phase_focus">Focus</string>
+    <string name="timer_phase_break">Break</string>
+    <string name="timer_start">Start</string>
+    <string name="timer_pause">Pause</string>
+    <string name="timer_reset">Reset</string>
+    <string name="timer_focus_minutes">Focus min</string>
+    <string name="timer_break_minutes">Break min</string>
+    <string name="timer_apply">Apply</string>
+    <string name="timer_completed">Focus sessions completed: %1$d</string>
+
+    <!-- Phase 6: daily watch limit (gentle, per-profile) -->
+    <string name="limit_section_title">Daily watch limit</string>
+    <string name="limit_input_label">Limit in minutes (0 = off)</string>
+    <string name="limit_set">Set limit</string>
+    <string name="limit_saved">Daily limit saved</string>
+    <string name="limit_today">Watched today: %1$d min</string>
+    <string name="limit_off">No daily limit set.</string>
+    <string name="limit_reached">Daily watch limit reached — time for a break?</string>
 </resources>

@@ -27,9 +27,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         SubscribedChannelEntity::class,
         PlaylistEntity::class,
         PlaylistItemEntity::class,
-        WatchHistoryEntity::class
+        WatchHistoryEntity::class,
+        StudyMemoEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class LumenvidDatabase : RoomDatabase() {
@@ -38,6 +39,7 @@ abstract class LumenvidDatabase : RoomDatabase() {
     abstract fun subscribedChannelDao(): SubscribedChannelDao
     abstract fun playlistDao(): PlaylistDao
     abstract fun watchHistoryDao(): WatchHistoryDao
+    abstract fun studyMemoDao(): StudyMemoDao
 
     companion object {
         /**
@@ -174,6 +176,39 @@ abstract class LumenvidDatabase : RoomDatabase() {
                 db.execSQL(
                     "CREATE UNIQUE INDEX IF NOT EXISTS `index_watch_history_profileId_videoId` " +
                         "ON `watch_history` (`profileId`, `videoId`)"
+                )
+            }
+        }
+
+        /**
+         * v3 -> v4 (Phase 6): study_memos table. Same PROFILE-05 contract as
+         * the v3 content tables: profileId FK -> profiles(id) ON DELETE CASCADE
+         * + profileId index, plus a (profileId, mediaKey) index for the
+         * per-media memo list. Index names follow Room's generated naming
+         * (index_<table>_<columns>) so TableInfo validation passes.
+         */
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `study_memos` (" +
+                        "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`profileId` TEXT NOT NULL, " +
+                        "`mediaKey` TEXT NOT NULL, " +
+                        "`timestampMs` INTEGER NOT NULL, " +
+                        "`content` TEXT NOT NULL, " +
+                        "`folder` TEXT NOT NULL, " +
+                        "`createdAt` INTEGER NOT NULL, " +
+                        "`updatedAt` INTEGER NOT NULL, " +
+                        "FOREIGN KEY(`profileId`) REFERENCES `profiles`(`id`) " +
+                        "ON UPDATE NO ACTION ON DELETE CASCADE)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_study_memos_profileId` " +
+                        "ON `study_memos` (`profileId`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_study_memos_profileId_mediaKey` " +
+                        "ON `study_memos` (`profileId`, `mediaKey`)"
                 )
             }
         }

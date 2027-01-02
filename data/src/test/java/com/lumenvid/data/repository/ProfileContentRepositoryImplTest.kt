@@ -3,6 +3,7 @@ package com.lumenvid.data.repository
 import com.lumenvid.data.FakeFavoriteVideoDao
 import com.lumenvid.data.FakePlaylistDao
 import com.lumenvid.data.FakeProfileDataStore
+import com.lumenvid.data.FakeStudyMemoDao
 import com.lumenvid.data.FakeSubscribedChannelDao
 import com.lumenvid.data.FakeWatchHistoryDao
 import com.lumenvid.domain.model.Playlist
@@ -25,6 +26,7 @@ class ProfileContentRepositoryImplTest {
     private lateinit var channelDao: FakeSubscribedChannelDao
     private lateinit var playlistDao: FakePlaylistDao
     private lateinit var historyDao: FakeWatchHistoryDao
+    private lateinit var studyMemoDao: FakeStudyMemoDao
     private lateinit var store: FakeProfileDataStore
     private lateinit var repo: ProfileContentRepositoryImpl
 
@@ -46,8 +48,11 @@ class ProfileContentRepositoryImplTest {
         channelDao = FakeSubscribedChannelDao()
         playlistDao = FakePlaylistDao()
         historyDao = FakeWatchHistoryDao()
+        studyMemoDao = FakeStudyMemoDao()
         store = FakeProfileDataStore()
-        repo = ProfileContentRepositoryImpl(favoriteDao, channelDao, playlistDao, historyDao, store)
+        repo = ProfileContentRepositoryImpl(
+            favoriteDao, channelDao, playlistDao, historyDao, studyMemoDao, store
+        )
     }
 
     @Test

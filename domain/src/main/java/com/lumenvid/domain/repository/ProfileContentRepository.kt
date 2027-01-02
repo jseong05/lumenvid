@@ -3,6 +3,7 @@ package com.lumenvid.domain.repository
 import com.lumenvid.domain.model.FavoriteVideo
 import com.lumenvid.domain.model.Playlist
 import com.lumenvid.domain.model.PlaylistItemVideo
+import com.lumenvid.domain.model.StudyMemo
 import com.lumenvid.domain.model.SubscribedChannel
 import com.lumenvid.domain.model.WatchHistoryItem
 import com.lumenvid.domain.model.YouTubeVideo
@@ -50,4 +51,37 @@ interface ProfileContentRepository {
     /** Heuristic Shorts filter — ON hides likely-Shorts from search results. */
     suspend fun isShortsFilterEnabled(profileId: String): Boolean
     suspend fun setShortsFilterEnabled(profileId: String, enabled: Boolean)
+
+    // ---- Study memos (Phase 6, per-profile) ----
+
+    suspend fun getMemos(profileId: String): List<StudyMemo>
+    suspend fun getMemosForMedia(profileId: String, mediaKey: String): List<StudyMemo>
+
+    /** Inserts a memo; returns the stored memo with its generated id. */
+    suspend fun addMemo(
+        profileId: String,
+        mediaKey: String,
+        timestampMs: Long,
+        content: String,
+        folder: String
+    ): StudyMemo
+
+    suspend fun updateMemoContent(
+        profileId: String,
+        memoId: Long,
+        content: String,
+        folder: String
+    )
+
+    suspend fun deleteMemo(profileId: String, memoId: Long)
+
+    // ---- Study usage (Phase 6, per-profile DataStore) ----
+
+    /** 0 = the daily watch limit is OFF. */
+    suspend fun getDailyWatchLimitMinutes(profileId: String): Int
+    suspend fun setDailyWatchLimitMinutes(profileId: String, minutes: Int)
+
+    /** Seconds watched today per the stored day key; 0 when the day rolled over. */
+    suspend fun getWatchSecondsToday(profileId: String, dayKey: String): Int
+    suspend fun addWatchSecondsToday(profileId: String, dayKey: String, seconds: Int)
 }

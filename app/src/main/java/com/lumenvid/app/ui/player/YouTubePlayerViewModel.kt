@@ -3,10 +3,13 @@ package com.lumenvid.app.ui.player
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.lumenvid.domain.model.MediaKeys
+import com.lumenvid.domain.model.StudyMemo
 import com.lumenvid.domain.model.YouTubeVideo
 import com.lumenvid.domain.playback.AbLoopState
 import com.lumenvid.domain.playback.PlaybackSpeed
 import com.lumenvid.domain.repository.ProfileContentRepository
+import com.lumenvid.domain.study.DailyWatchLimit
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlin.coroutines.cancellation.CancellationException
@@ -18,12 +21,14 @@ import kotlinx.coroutines.launch
 
 /**
  * Phase 5: state/logic for the official YouTube IFrame WebView player.
- * The JS bridge calls [onPlayerReady]/[onStateChanged]/[onCurrentTime] from a
- * background thread — every touched holder is thread-safe (StateFlow), and DB
- * writes happen in viewModelScope coroutines.
+ * The JS bridge calls [onPlayerReady]/[onStateChanged]/[onCurrentTime]/[onError]
+ * from a background thread — every touched holder is thread-safe (StateFlow),
+ * and DB writes happen in viewModelScope coroutines.
  *
  * Watch position persistence is throttled (every 5 s) and scoped to profileId
  * (PROFILE-05). A-B loop and playback speed are shared pure-Kotlin logic.
+ * Phase 6 adds timestamped study memos (mediaKey = yt:<videoId>) and gentle
+ * daily watch-limit usage tracking.
  */
 @HiltViewModel
 class YouTubePlayerViewModel @Inject constructor(
@@ -33,6 +38,8 @@ class YouTubePlayerViewModel @Inject constructor(
 
     val profileId: String = savedStateHandle.get<String>(PROFILE_ID_KEY).orEmpty()
     val videoId: String = savedStateHandle.get<String>(VIDEO_ID_KEY).orEmpty()
+
+    val mediaKey: String = MediaKeys.forYouTube(videoId)
 
     private val _abLoop = MutableStateFlow(AbLoopState())
     val abLoop: StateFlow<AbLoopState> = _abLoop.asStateFlow()
@@ -53,12 +60,26 @@ class YouTubePlayerViewModel @Inject constructor(
     private val _durationSeconds = MutableStateFlow(0L)
     val durationSeconds: StateFlow<Long> = _durationSeconds.asStateFlow()
 
+    /** Non-null = the IFrame player reported an embed error (101/150/152, ...). */
+    private val _embedError = MutableStateFlow<Int?>(null)
+    val embedError: StateFlow<Int?> = _embedError.asStateFlow()
+
+    /** Phase 6: timestamped memos for this media, oldest first. */
+    private val _memos = MutableStateFlow<List<StudyMemo>>(emptyList())
+    val memos: StateFlow<List<StudyMemo>> = _memos.asStateFlow()
+
+    /** Phase 6: gentle banner state for the per-profile daily watch limit. */
+    private val _dailyLimitReached = MutableStateFlow(false)
+    val dailyLimitReached: StateFlow<Boolean> = _dailyLimitReached.asStateFlow()
+
     /** Last currentTime reported by the bridge (thread-safe holder). */
     private val lastKnownTime = MutableStateFlow(0L)
     private var lastSavedPositionSeconds = -1L
+    private var dailyLimitMinutes = 0
 
     init {
         loadState()
+        loadMemos()
     }
 
     private fun loadState() {
@@ -71,10 +92,10 @@ class YouTubePlayerViewModel @Inject constructor(
                     .firstOrNull { it.videoId == videoId }
                 _videoTitle.value = meta?.title.orEmpty()
                 _isFavorite.value = contentRepository.isFavorite(profileId, videoId)
-                // NOTE: no re-recordWatch() here — the row already exists (it was
-                // written when the user tapped the video) and WatchHistoryDao's
-                // REPLACE upsert with lastPositionMs=0 would WIPE the resume
-                // position. Playback position is saved by savePosition() below.
+                // NOTE: no re-recordWatch() here — the row already exists and the
+                // REPLACE upsert with lastPositionMs=0 would wipe the resume
+                // position. Position is saved by savePosition() below.
+                refreshDailyLimit()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -99,6 +120,10 @@ class YouTubePlayerViewModel @Inject constructor(
         }
     }
 
+    fun onError(code: Int) {
+        _embedError.value = code
+    }
+
     fun onCurrentTime(currentSeconds: Long, durationSeconds: Long) {
         lastKnownTime.value = currentSeconds
         if (durationSeconds > 0) _durationSeconds.value = durationSeconds
@@ -111,6 +136,7 @@ class YouTubePlayerViewModel @Inject constructor(
         if (abs(currentSeconds - lastSavedPositionSeconds) >= SAVE_INTERVAL_SECONDS) {
             lastSavedPositionSeconds = currentSeconds
             savePosition(currentSeconds)
+            addWatchUsage()
         }
     }
 
@@ -159,6 +185,85 @@ class YouTubePlayerViewModel @Inject constructor(
         }
     }
 
+    // ---- Phase 6: study memos ----
+
+    fun loadMemos() {
+        viewModelScope.launch {
+            try {
+                _memos.value = contentRepository.getMemosForMedia(profileId, mediaKey)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // non-fatal: the memo list is best-effort
+            }
+        }
+    }
+
+    fun addMemoAtCurrentTime(content: String) {
+        val trimmed = content.trim()
+        if (trimmed.isEmpty()) return
+        viewModelScope.launch {
+            try {
+                contentRepository.addMemo(
+                    profileId = profileId,
+                    mediaKey = mediaKey,
+                    timestampMs = lastKnownTime.value * 1000L,
+                    content = trimmed,
+                    folder = ""
+                )
+                _memos.value = contentRepository.getMemosForMedia(profileId, mediaKey)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // non-fatal
+            }
+        }
+    }
+
+    fun deleteMemo(memoId: Long) {
+        viewModelScope.launch {
+            try {
+                contentRepository.deleteMemo(profileId, memoId)
+                _memos.value = contentRepository.getMemosForMedia(profileId, mediaKey)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // non-fatal
+            }
+        }
+    }
+
+    // ---- Phase 6: gentle daily limit ----
+
+    private suspend fun refreshDailyLimit() {
+        dailyLimitMinutes = try {
+            contentRepository.getDailyWatchLimitMinutes(profileId)
+        } catch (_: Exception) {
+            0
+        }
+        val todaySeconds = contentRepository.getWatchSecondsToday(
+            profileId,
+            DailyWatchLimit.dayKey(System.currentTimeMillis())
+        )
+        _dailyLimitReached.value =
+            DailyWatchLimit.status(todaySeconds, dailyLimitMinutes).limitReached
+    }
+
+    private fun addWatchUsage() {
+        viewModelScope.launch {
+            try {
+                contentRepository.addWatchSecondsToday(
+                    profileId,
+                    DailyWatchLimit.dayKey(System.currentTimeMillis()),
+                    SAVE_INTERVAL_SECONDS.toInt()
+                )
+                refreshDailyLimit()
+            } catch (_: Exception) {
+                // usage tracking is best-effort
+            }
+        }
+    }
+
     private fun _videoMeta(): YouTubeVideo {
         val title = _videoTitle.value
         val duration = _durationSeconds.value
@@ -190,7 +295,6 @@ class YouTubePlayerViewModel @Inject constructor(
     }
 
     private companion object {
-        const val TAG = "YouTubePlayerVM"
         const val PROFILE_ID_KEY = "profileId"
         const val VIDEO_ID_KEY = "videoId"
         const val SAVE_INTERVAL_SECONDS = 5L

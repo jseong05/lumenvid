@@ -9,6 +9,7 @@ import com.lumenvid.app.ui.UiMessage
 import com.lumenvid.domain.model.FavoriteVideo
 import com.lumenvid.domain.model.Playlist
 import com.lumenvid.domain.model.PlaylistItemVideo
+import com.lumenvid.domain.model.StudyMemo
 import com.lumenvid.domain.model.SubscribedChannel
 import com.lumenvid.domain.model.WatchHistoryItem
 import com.lumenvid.domain.repository.ProfileContentRepository
@@ -20,7 +21,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
-enum class LibrarySection { FAVORITES, PLAYLISTS, SUBSCRIPTIONS, HISTORY }
+enum class LibrarySection { FAVORITES, PLAYLISTS, SUBSCRIPTIONS, HISTORY, MEMOS }
 
 /**
  * Phase 4 (UI-02): Library tab state. Everything here is strictly scoped to
@@ -41,6 +42,8 @@ class LibraryViewModel @Inject constructor(
         val playlists: List<Playlist> = emptyList(),
         val subscriptions: List<SubscribedChannel> = emptyList(),
         val history: List<WatchHistoryItem> = emptyList(),
+        /** Phase 6: timestamped study memos across all media. */
+        val memos: List<StudyMemo> = emptyList(),
         /** Non-null = viewing a playlist's items. */
         val openPlaylist: Playlist? = null,
         val playlistItems: List<PlaylistItemVideo> = emptyList(),
@@ -74,11 +77,26 @@ class LibraryViewModel @Inject constructor(
                 val playlists = contentRepository.getPlaylists(profileId)
                 val subscriptions = contentRepository.getSubscriptions(profileId)
                 val history = contentRepository.getWatchHistory(profileId)
-                _uiState.setLoaded(favorites, playlists, subscriptions, history)
+                val memos = contentRepository.getMemos(profileId)
+                _uiState.setLoaded(favorites, playlists, subscriptions, history, memos)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 _uiState.setError(R.string.error_generic)
+            }
+        }
+    }
+
+    /** Phase 6: removes one memo (PROFILE-05 scoped) and refreshes the list. */
+    fun deleteMemo(memoId: Long) {
+        viewModelScope.launch {
+            try {
+                contentRepository.deleteMemo(profileId, memoId)
+                _uiState.setMemos(contentRepository.getMemos(profileId))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _actionMessage.value = UiMessage(R.string.error_generic)
             }
         }
     }
@@ -235,7 +253,8 @@ class LibraryViewModel @Inject constructor(
         favorites: List<FavoriteVideo>,
         playlists: List<Playlist>,
         subscriptions: List<SubscribedChannel>,
-        history: List<WatchHistoryItem>
+        history: List<WatchHistoryItem>,
+        memos: List<StudyMemo>
     ) {
         value = value.copy(
             loading = false,
@@ -243,8 +262,13 @@ class LibraryViewModel @Inject constructor(
             favorites = favorites,
             playlists = playlists,
             subscriptions = subscriptions,
-            history = history
+            history = history,
+            memos = memos
         )
+    }
+
+    private fun MutableStateFlow<LibraryUiState>.setMemos(memos: List<StudyMemo>) {
+        value = value.copy(memos = memos)
     }
 
     private fun MutableStateFlow<LibraryUiState>.setSection(

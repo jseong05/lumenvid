@@ -1,6 +1,7 @@
 package com.lumenvid.app.ui.player
 
 import android.webkit.JavascriptInterface
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
@@ -22,6 +23,7 @@ import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -77,6 +79,9 @@ fun YouTubePlayerScreen(
     val seekRequest by viewModel.seekRequest.collectAsState()
     val isFavorite by viewModel.isFavorite.collectAsState()
     val title by viewModel.videoTitle.collectAsState()
+    val embedError by viewModel.embedError.collectAsState()
+    val memos by viewModel.memos.collectAsState()
+    val dailyLimitReached by viewModel.dailyLimitReached.collectAsState()
     val context = LocalContext.current
 
     val webViewRef = remember { mutableStateOf<WebView?>(null) }
@@ -84,7 +89,8 @@ fun YouTubePlayerScreen(
         PlayerJsBridge(
             onReady = viewModel::onPlayerReady,
             onStateChanged = viewModel::onStateChanged,
-            onCurrentTime = viewModel::onCurrentTime
+            onCurrentTime = viewModel::onCurrentTime,
+            onError = viewModel::onError
         )
     }
 
@@ -183,6 +189,33 @@ fun YouTubePlayerScreen(
         ) {
             PlayerWebView(viewModel = viewModel, bridge = bridge, webViewRef = webViewRef)
 
+            // Embed restriction hint (101/150/152): some uploaders disable
+            // embedding — the app NEVER bypasses it (no fake headers, no
+            // stream extraction); the fallback is the official YouTube app.
+            embedError?.let { code ->
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.embed_error_hint, code),
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(12.dp)
+                    )
+                }
+            }
+
+            // Gentle daily-limit note (never force-stops playback).
+            if (dailyLimitReached) {
+                Text(
+                    text = stringResource(R.string.limit_reached),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.tertiary,
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                )
+            }
+
             // ---- app controls BELOW the player (never overlaid) ----
             Column(
                 modifier = Modifier
@@ -230,6 +263,17 @@ fun YouTubePlayerScreen(
                         modifier = Modifier.padding(start = 8.dp)
                     )
                 }
+
+                // Phase 6: timestamped study memos — BELOW the controls, never
+                // overlaying YouTube's player chrome.
+                MemoSection(
+                    memos = memos,
+                    onAdd = viewModel::addMemoAtCurrentTime,
+                    onDelete = viewModel::deleteMemo,
+                    onSeek = { timestampMs ->
+                        viewModel.requestSeekTo(timestampMs / 1000L)
+                    }
+                )
             }
         }
     }
@@ -262,9 +306,14 @@ private fun PlayerWebView(
         factory = { ctx ->
             WebView(ctx).apply {
                 settings.javaScriptEnabled = true
+                settings.domStorageEnabled = true
                 settings.mediaPlaybackRequiresUserGesture = false
+                // Everything the player loads is HTTPS; no mixed content.
+                settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                 webViewClient = WebViewClient()
                 addJavascriptInterface(bridge, BRIDGE_NAME)
+                // Base URL must match the playerVars origin (fixes 152-class
+                // embed errors); NO custom User-Agent / fake headers.
                 loadDataWithBaseURL(
                     "https://www.youtube.com",
                     buildPlayerHtml(viewModel.videoId),
@@ -289,7 +338,8 @@ private fun PlayerWebView(
 class PlayerJsBridge(
     private val onReady: () -> Unit,
     private val onStateChanged: (Int) -> Unit,
-    private val onCurrentTime: (currentSeconds: Long, durationSeconds: Long) -> Unit
+    private val onCurrentTime: (currentSeconds: Long, durationSeconds: Long) -> Unit,
+    private val onError: (Int) -> Unit
 ) {
     @JavascriptInterface
     fun onReady() {
@@ -307,6 +357,11 @@ class PlayerJsBridge(
         val durationSeconds = (duration.toDoubleOrNull() ?: 0.0).toLong()
         onCurrentTime(currentSeconds, durationSeconds)
     }
+
+    @JavascriptInterface
+    fun onError(code: String) {
+        onError(code.toIntOrNull() ?: -1)
+    }
 }
 
 private fun buildStubVideo(videoId: String) =
@@ -322,7 +377,10 @@ private const val BRIDGE_NAME = "AndroidBridge"
 private fun buildPlayerHtml(videoId: String): String = """
 <!DOCTYPE html>
 <html>
-<head><meta name="viewport" content="width=device-width, initial-scale=1.0"></head>
+<head>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+</head>
 <body style="margin:0;padding:0;background:#000;">
 <div id="player"></div>
 <script src="https://www.youtube.com/iframe_api"></script>
@@ -333,10 +391,11 @@ function onYouTubeIframeAPIReady() {
     width: '100%',
     height: '100%',
     videoId: '$videoId',
-    playerVars: {'rel': 0, 'playsinline': 1, 'modestbranding': 1},
+    playerVars: {'rel': 0, 'playsinline': 1, 'modestbranding': 1, 'enablejsapi': 1, 'origin': 'https://www.youtube.com'},
     events: {
       'onReady': function(e) { e.target.playVideo(); AndroidBridge.onReady(); },
-      'onStateChange': function(e) { AndroidBridge.onState(String(e.data)); }
+      'onStateChange': function(e) { AndroidBridge.onState(String(e.data)); },
+      'onError': function(e) { AndroidBridge.onError(String(e.data)); }
     }
   });
 }
