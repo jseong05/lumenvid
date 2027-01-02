@@ -1,7 +1,7 @@
 # PROJECT_STATUS.md
 
 Status: Phase 7 COMPLETE — Profile modes (General/Study/Music), local queue, adaptive tablet layout; Phase 8 (AGP/signing) pending
-Updated: 2027-01-02 (fix session 9)
+Updated: 2027-01-02 (fix session 10)
 Last Model: nvidia/z-ai/glm-5.3-flash
 Goal: mode-aware study tooling, multi-file local queue, phone+tablet adaptive layout; CI-only builds (no local Gradle on Pi 5)
 Current: Room stays v4 (mode in per-profile DataStore — zero migration); queue index math in pure-Kotlin LocalQueue; NavigationRail >= 600dp

@@ -68,6 +68,15 @@ class HomeViewModel @Inject constructor(
     private val _actionMessage = MutableStateFlow<UiMessage?>(null)
     val actionMessage: StateFlow<UiMessage?> = _actionMessage.asStateFlow()
 
+    // ---- Phase 7: profile mode (per-profile DataStore) ----
+    // MUST be declared BEFORE the init block below: Kotlin runs initializers in
+    // declaration order, and with Dispatchers.Main.immediate the coroutine
+    // launched by loadProfileMode() can start executing inline during
+    // construction — assigning a not-yet-initialized _profileMode caused an NPE
+    // crash on entering Home (device-confirmed).
+    private val _profileMode = MutableStateFlow(ProfileMode.GENERAL)
+    val profileMode: StateFlow<ProfileMode> = _profileMode.asStateFlow()
+
     init {
         load()
         loadProfileMode()
@@ -164,18 +173,15 @@ class HomeViewModel @Inject constructor(
 
     // ---- Phase 7: profile mode (per-profile DataStore) ----
 
-    private val _profileMode = MutableStateFlow(ProfileMode.GENERAL)
-    val profileMode: StateFlow<ProfileMode> = _profileMode.asStateFlow()
-
     fun loadProfileMode() {
         viewModelScope.launch {
-            _profileMode.value = try {
-                contentRepository.getProfileMode(profileId)
+            try {
+                _profileMode.value = contentRepository.getProfileMode(profileId)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.w(TAG, "loadProfileMode failed", e)
-                ProfileMode.GENERAL
+                _profileMode.value = ProfileMode.GENERAL
             }
         }
     }
