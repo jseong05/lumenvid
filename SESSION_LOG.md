@@ -98,3 +98,7 @@
 - Tests: StudyTimerTest 9, DailyWatchLimitTest 6 (UTC epochs corrected), StudyMemoIsolationTest 8 (cross-profile memo no-ops + per-profile counters + rollover); FakeStudyMemoDao in Fakes.kt; repo test constructor updated (6 args). Full R.string cross-check clean; all 6 DB DAOs @Provides'd.
 - Files: app: YouTubePlayerScreen/ViewModel, LocalPlayerScreen/ViewModel, MemoSection.kt(new), study/StudyViewModel.kt+StudySection.kt(new), HomeScreen, LibraryTab, LibraryViewModel, strings.xml. data: LumenvidDatabase, DatabaseModule, StudyMemoEntity/Dao(new), ProfileContentRepositoryImpl, Fakes, 2 tests + StudyMemoIsolationTest(new). domain: StudyTimer/DailyWatchLimit/StudyModels(new), ProfileContentRepository, 2 tests(new). + logs. NOT touched: Media3 service, AGP, toml deps.
 - Handoff: push + CI verify; device: embed error path, local art/metadata, memo add + tap-to-seek, pomodoro transitions, limit warn. Phase 7/tablet next.
+
+## 2027-01-02 (Phase 6 hotfix) — GLM 5.3 Flash (nvidia/z-ai/glm-5.3-flash)
+- StudyViewModel.kt:43 Unresolved PROFILE_ID_KEY — every ViewModel in this codebase defines its own PRIVATE companion const (no shared symbol to import); added the same `private companion object { const val PROFILE_ID_KEY = "profileId" }` to StudyViewModel, matching HomeViewModel/SearchViewModel/etc. pattern.
+- Files: app/ui/study/StudyViewModel.kt, SESSION_LOG.md. Handoff: push + CI verify.

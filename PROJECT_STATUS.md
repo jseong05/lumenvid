@@ -1,7 +1,7 @@
 # PROJECT_STATUS.md
 
 Status: Phase 6 COMPLETE — study memos (timestamps) + Pomodoro timer + daily watch limit; Phase 5 embed/local fixes in
-Updated: 2027-01-02 (fix session 6)
+Updated: 2027-01-02 (fix session 7)
 Last Model: nvidia/z-ai/glm-5.3-flash
 Goal: policy-compliant playback + study tooling; CI-only builds (no local Gradle on Pi 5)
 Current: Room v4 (study_memos + MIGRATION_3_4 registered in DatabaseModule); embed 152 fix (referrer meta + origin match); local player pendingUri race + MediaMetadataRetriever metadata

@@ -111,4 +111,8 @@ class StudyViewModel @Inject constructor(
             }
         }
     }
+
+    private companion object {
+        const val PROFILE_ID_KEY = "profileId"
+    }
 }
