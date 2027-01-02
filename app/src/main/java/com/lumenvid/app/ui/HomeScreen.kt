@@ -62,7 +62,9 @@ private const val TAB_SETTINGS = 4
 @Composable
 fun HomeScreen(
     viewModel: HomeViewModel,
-    onSwitchProfile: () -> Unit
+    onSwitchProfile: () -> Unit,
+    onOpenYouTubePlayer: (String) -> Unit,
+    onOpenLocalPlayer: () -> Unit
 ) {
     val state by viewModel.uiState.collectAsState()
     val selectedTab by viewModel.selectedTab.collectAsState()
@@ -83,7 +85,9 @@ fun HomeScreen(
             selectedTab = selectedTab,
             onSelectTab = viewModel::selectTab,
             onToggleDark = viewModel::setDarkTheme,
-            onSwitchProfile = onSwitchProfile
+            onSwitchProfile = onSwitchProfile,
+            onOpenYouTubePlayer = onOpenYouTubePlayer,
+            onOpenLocalPlayer = onOpenLocalPlayer
         )
     }
 }
@@ -96,7 +100,9 @@ private fun HomeScreenContent(
     selectedTab: Int,
     onSelectTab: (Int) -> Unit,
     onToggleDark: (Boolean) -> Unit,
-    onSwitchProfile: () -> Unit
+    onSwitchProfile: () -> Unit,
+    onOpenYouTubePlayer: (String) -> Unit,
+    onOpenLocalPlayer: () -> Unit
 ) {
     val accent = ProfileUiPresets.colorFor(profile.colorKey)
     val tab = selectedTab.coerceIn(homeTabs.indices)
@@ -145,9 +151,18 @@ private fun HomeScreenContent(
                         onSwitchProfile = onSwitchProfile,
                         statusRes = homeTabs[tab].statusRes
                     )
-                    TAB_SEARCH -> SearchTab(viewModel = hiltViewModel())
-                    TAB_LIBRARY -> LibraryTab(viewModel = hiltViewModel())
-                    TAB_LOCAL -> LocalTabContent(statusRes = homeTabs[tab].statusRes)
+                    TAB_SEARCH -> SearchTab(
+                        viewModel = hiltViewModel(),
+                        onOpenPlayer = onOpenYouTubePlayer
+                    )
+                    TAB_LIBRARY -> LibraryTab(
+                        viewModel = hiltViewModel(),
+                        onOpenPlayer = onOpenYouTubePlayer
+                    )
+                    TAB_LOCAL -> LocalTabContent(
+                        statusRes = homeTabs[tab].statusRes,
+                        onOpenLocalPlayer = onOpenLocalPlayer
+                    )
                     TAB_SETTINGS -> SettingsTab(homeViewModel = hiltViewModel())
                 }
             }
@@ -226,7 +241,7 @@ private fun HomeTabContent(
 }
 
 @Composable
-private fun LocalTabContent(statusRes: Int) {
+private fun LocalTabContent(statusRes: Int, onOpenLocalPlayer: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -242,6 +257,12 @@ private fun LocalTabContent(statusRes: Int) {
                 style = MaterialTheme.typography.bodyLarge,
                 modifier = Modifier.padding(16.dp)
             )
+        }
+        Button(
+            onClick = onOpenLocalPlayer,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(stringResource(R.string.open_local_player))
         }
     }
 }

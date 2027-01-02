@@ -38,7 +38,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -54,7 +53,10 @@ import com.lumenvid.domain.model.YouTubeVideo
  * Loading / Empty / MissingApiKey / Error states.
  */
 @Composable
-fun SearchTab(viewModel: SearchViewModel) {
+fun SearchTab(
+    viewModel: SearchViewModel,
+    onOpenPlayer: (String) -> Unit
+) {
     val state by viewModel.uiState.collectAsState()
     val query by viewModel.query.collectAsState()
     val favoriteIds by viewModel.favoriteIds.collectAsState()
@@ -63,8 +65,6 @@ fun SearchTab(viewModel: SearchViewModel) {
     val playlists by viewModel.playlists.collectAsState()
     val saveToPlaylistVideo by viewModel.saveToPlaylistVideo.collectAsState()
     val actionMessage by viewModel.actionMessage.collectAsState()
-
-    val context = LocalContext.current
 
     Column(
         modifier = Modifier
@@ -150,7 +150,7 @@ fun SearchTab(viewModel: SearchViewModel) {
                                 video.channelId in subscribedIds,
                             onOpen = {
                                 viewModel.recordWatch(video)
-                                openYouTube(context, video)
+                                onOpenPlayer(video.videoId)
                             },
                             onToggleFavorite = { viewModel.toggleFavorite(video) },
                             onSubscribe = { viewModel.toggleSubscribe(video) },

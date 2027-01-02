@@ -40,14 +40,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.lumenvid.app.R
 import com.lumenvid.app.ui.search.formatDuration
-import com.lumenvid.app.ui.search.openYouTube
 import com.lumenvid.domain.model.Playlist
 
 /**
@@ -55,10 +53,12 @@ import com.lumenvid.domain.model.Playlist
  * Watch History, all strictly scoped to the active profile (PROFILE-05).
  */
 @Composable
-fun LibraryTab(viewModel: LibraryViewModel) {
+fun LibraryTab(
+    viewModel: LibraryViewModel,
+    onOpenPlayer: (String) -> Unit
+) {
     val state by viewModel.uiState.collectAsState()
     val actionMessage by viewModel.actionMessage.collectAsState()
-    val context = LocalContext.current
 
     var showCreatePlaylistDialog by remember { mutableStateOf(false) }
     var renamingPlaylist by remember { mutableStateOf<Playlist?>(null) }
@@ -136,7 +136,7 @@ fun LibraryTab(viewModel: LibraryViewModel) {
                 val open = state.openPlaylist
                 fun openVideo(video: com.lumenvid.domain.model.YouTubeVideo) {
                     viewModel.recordWatch(video)
-                    openYouTube(context, video)
+                    onOpenPlayer(video.videoId)
                 }
                 when {
                     open != null -> playlistItemsItems(

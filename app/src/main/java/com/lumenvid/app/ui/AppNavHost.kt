@@ -2,9 +2,13 @@ package com.lumenvid.app.ui
 
 import androidx.compose.runtime.Composable
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import com.lumenvid.app.ui.player.LocalPlayerScreen
+import com.lumenvid.app.ui.player.YouTubePlayerScreen
 
 @Composable
 fun AppNavHost() {
@@ -28,7 +32,8 @@ fun AppNavHost() {
         // ARCH-05: profileId is delivered to HomeViewModel via SavedStateHandle.
         // A missing/blank/deleted id resolves to the ProfileNotFound state UI with
         // a way back, instead of crashing, hanging on Loading, or showing garbage.
-        composable("home/{profileId}") {
+        composable("home/{profileId}") { backStackEntry ->
+            val profileId = backStackEntry.arguments?.getString("profileId").orEmpty()
             val viewModel: HomeViewModel = hiltViewModel()
             HomeScreen(
                 viewModel = viewModel,
@@ -38,7 +43,41 @@ fun AppNavHost() {
                         // picker exits the app instead of returning to a dead home.
                         popUpTo("profiles") { inclusive = true }
                     }
+                },
+                onOpenYouTubePlayer = { videoId ->
+                    navController.navigate("player/youtube/$profileId/$videoId")
+                },
+                onOpenLocalPlayer = {
+                    navController.navigate("player/local/$profileId")
                 }
+            )
+        }
+        // Phase 5: official YouTube IFrame WebView player (profileId preserved
+        // as a route arg so watch positions stay per-profile).
+        composable(
+            route = "player/youtube/{profileId}/{videoId}",
+            arguments = listOf(
+                navArgument("profileId") { type = NavType.StringType },
+                navArgument("videoId") { type = NavType.StringType }
+            )
+        ) {
+            val viewModel: com.lumenvid.app.ui.player.YouTubePlayerViewModel = hiltViewModel()
+            YouTubePlayerScreen(
+                viewModel = viewModel,
+                onBack = { navController.popBackStack() }
+            )
+        }
+        // Phase 5: local media player (Media3 + LocalMediaService background).
+        composable(
+            route = "player/local/{profileId}",
+            arguments = listOf(
+                navArgument("profileId") { type = NavType.StringType }
+            )
+        ) {
+            val viewModel: LocalPlayerViewModel = hiltViewModel()
+            LocalPlayerScreen(
+                viewModel = viewModel,
+                onBack = { navController.popBackStack() }
             )
         }
     }

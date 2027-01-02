@@ -53,6 +53,11 @@ dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.coil.compose)
 
+    // Phase 5: local media playback + background MediaSessionService
+    implementation(libs.media3.exoplayer)
+    implementation(libs.media3.session)
+    implementation(libs.media3.ui)
+
     implementation(project(":core"))
     implementation(project(":domain"))
     implementation(project(":data"))

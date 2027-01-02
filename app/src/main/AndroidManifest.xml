@@ -2,6 +2,13 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Phase 5: background playback for LOCAL media (MediaSessionService).
+         POST_NOTIFICATIONS is requested at runtime on Android 13+ before the
+         service starts; denial only hides the media notification, playback and
+         the service keep working. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
         android:name=".LumenvidApp"
@@ -15,8 +22,10 @@
 
         <activity
             android:name=".MainActivity"
+            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation"
             android:exported="true"
             android:label="@string/app_name"
+            android:supportsPictureInPicture="true"
             android:theme="@style/Theme.Lumenvid"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
@@ -24,6 +33,14 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Phase 5: local media background playback. exported=false — only the
+             app itself binds via MediaController/SessionToken; no external
+             session controllers, no deep links. -->
+        <service
+            android:name=".player.LocalMediaService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
 
     </application>
 

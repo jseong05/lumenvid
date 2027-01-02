@@ -1,18 +1,15 @@
 # PROJECT_STATUS.md
 
-Status: Phase 4 — YouTube Data API v3 + PROFILE-05 content schema (Room v3) + Search/Library tabs wired, pre-CI
+Status: Phase 5 — official YouTube IFrame player + Media3 local player (background) + PIP + A-B loop, pre-CI
 Updated: 2027-01-02
 Last Model: nvidia/z-ai/glm-5.3-flash
-Goal: official-API search with per-device key, strict per-profile content storage, study filters, real Search/Library/Settings tabs (CI-only builds; no local Gradle on Pi 5)
-Current: Room v3 (5 new content tables via MIGRATION_2_3); YouTube client = HttpURLConnection + kotlinx-serialization (zero HTTP deps); Coil added for thumbnails
+Goal: policy-compliant embedded YouTube playback, local Media3 playback with true background audio, PIP, A-B loop (CI-only builds; no local Gradle on Pi 5)
+Current: media3 1.4.1 wired; routes player/youtube/{profileId}/{videoId} + player/local/{profileId}; LocalMediaService registered (mediaPlayback FGS, exported=false)
 Completed:
-  - PROFILE-05 schema: favorite_videos, subscribed_channels, playlists, playlist_items, watch_history — EVERY table has profileId FK -> profiles(id) ON DELETE CASCADE + profileId index (+ unique composite indexes against duplicates); MIGRATION_2_3 hand-written (CREATE TABLE/INDEX exactly matching @Entity shapes for TableInfo validation); profiles rows untouched; no destructive migration
-  - DAOs scoped: every statement filters WHERE profileId = :profileId
-  - YouTube: YouTubeRepository/YouTubeApiKeyProvider (:domain) + YouTubeRepositoryImpl (search.list + batched videos.list contentDetails for durations); errors = MissingApiKey/QuotaExceeded/NetworkError/ApiError; CancellationException always rethrown; key stored in DataStore app_global namespace (never logged, never in backups — backup exports per-profile namespaces only)
-  - Study prefs (per-profile DataStore keys): recommendations feed toggle (default OFF) + shorts heuristic filter (title #shorts OR duration <= 60s — labeled as heuristic in UI); ShortsFilter + DurationParser pure JVM helpers
-  - Search tab: search bar, results (thumbnail via Coil / title / channel / duration), favorite heart, save-to-playlist dialog (create+save), subscribe toggle, Loading/Empty/MissingApiKey/Error states, Load more, external youtube.com link (stub until Phase 5 player)
-  - Library tab: filter-chip sections Favorites/Playlists/Subscriptions/History; playlist create/rename/delete + items view; watch-history recording on open; all scoped by profileId
-  - Settings tab: masked API key entry (save/clear, present indicator) + study toggles + PIN + backup cards (moved from HomeScreen); HomeScreen slimmed to tab dispatcher
-  - Tests: StudyFiltersTest (duration + shorts, 9), YouTubeJsonParserTest (6), YouTubeRepositoryImplTest MissingApiKey (2), ProfileContentRepositoryImplTest isolation (7, PROFILE-05); CI command unchanged
+  - Deps: media3-exoplayer/session/ui 1.4.1 (toml + :app); Coil already present. Manifest: FOREGROUND_SERVICE, FOREGROUND_SERVICE_MEDIA_PLAYBACK, POST_NOTIFICATIONS (runtime-requested on 13+ before picking media, denial = notification hidden only); MainActivity supportsPictureInPicture + configChanges; LocalMediaService with foregroundServiceType=mediaPlayback, exported=false; allowBackup/usesCleartextTraffic kept
+  - Playback logic (:domain, pure Kotlin): AbLoopState (withA/withB validate b > a, moving A releases invalid B, clear, shouldLoop) + PlaybackSpeed (0.5..2.0 clamp, preset cycle) + PlaybackTest (13 cases, runs in existing CI gate)
+  - YouTube player (policy-compliant): route player/youtube/{profileId}/{videoId}; WebView + official IFrame API; 16:9 full-width viewport (>=200dp), NO custom UI over YouTube controls (speed/A-B/favorite/open-in-YouTube BELOW); JS bridge (playPause/seekTo/setRate + 500ms currentTime callback -> throttled 5s watch_history.lastPositionMs writes scoped to profileId); pauseVideo + webView.onPause() on ON_PAUSE/ON_STOP unless in PIP (no audio-only background for YouTube)
+  - Local player (true background): LocalMediaService (ExoPlayer + MediaSessionService, audio focus, becoming-noisy, wake lock); LocalPlayerViewModel binds MediaController via SessionToken; Local tab -> Open local player -> SAF OpenDocument(audio/*,video/*) + persistable permission; PlayerView for video, audio card for audio; play/pause/seek slider/speed cycle/A-B loop (250ms tick -> seekTo(A))/stop; keeps playing when screen off or app backgrounded
+  - PIP: 16:9 PictureInPictureParams (autoEnterEnabled guarded SDK_INT >= S, enabled only on player screens via setPictureInPictureParams lifecycle); MainActivity tracks onPictureInPictureModeChanged -> LocalIsInPipMode CompositionLocal; player screens render ONLY the video surface in PIP (no bars/controls); PIP trigger button on both players
 Blockers: none (CI verification pending; lint non-blocking)
-Next: Commit + push, CI verify Phase 4, device test: key setup -> search -> favorite/playlist/subscribe -> library sections -> delete profile cascades content
+Next: Commit + push, CI verify Phase 5, device test: YouTube embed plays + pauses on background + PIP; local file pick -> background audio + lock-screen controls; A-B loop both players

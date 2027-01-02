@@ -135,4 +135,26 @@
     <string name="study_recommendations_hint">Off (default) = only your searches and saved items.</string>
     <string name="study_shorts_filter_toggle">Hide Shorts (heuristic)</string>
     <string name="study_shorts_filter_hint">Filters #shorts-tagged or ≤ 60 s videos from results.</string>
+
+    <!-- Phase 5: players -->
+    <string name="player_title">Now playing</string>
+    <string name="play_pause">Play / Pause</string>
+    <string name="play">Play</string>
+    <string name="pause">Pause</string>
+    <string name="stop">Stop</string>
+    <string name="speed_label">%1$sx</string>
+    <string name="ab_section_title">A-B loop</string>
+    <string name="ab_hint">Set A and B around the section you want to repeat.</string>
+    <string name="ab_set_a">Set A</string>
+    <string name="ab_set_b">Set B</string>
+    <string name="ab_clear">Clear</string>
+    <string name="ab_active">Looping %1$s – %2$s</string>
+    <string name="open_in_youtube">Open in YouTube</string>
+    <string name="enter_pip">Enter picture-in-picture</string>
+    <string name="local_player_title">Local player</string>
+    <string name="open_local_player">Open local player</string>
+    <string name="pick_local_media">Pick an audio or video file</string>
+    <string name="no_media_selected">No file selected yet.</string>
+    <string name="local_audio_playing">Playing as background audio — controls stay in the notification.</string>
+    <string name="local_background_note">Local playback keeps running when the screen is off or the app is in the background (YouTube embed pauses by policy).</string>
 </resources>
