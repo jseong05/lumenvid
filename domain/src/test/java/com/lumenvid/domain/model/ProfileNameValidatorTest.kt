@@ -34,12 +34,14 @@ class ProfileNameValidatorTest {
 
     @Test
     fun `length is measured on the trimmed value`() {
-        // 23 chars padded with spaces -> 24 after trim -> still valid
-        assertNull(ProfileNameValidator.validate(" " + "a".repeat(23) + "  "))
-        // 24 chars plus one trailing space -> 25 after trim -> too long
+        // CI FIX: the old assertion was wrong — "a"*24 + " " trims to 24 chars,
+        // which is VALID, so the validator correctly returned null. Proper cases:
+        // exactly 24 chars after trimming -> valid (28 raw chars)
+        assertNull(ProfileNameValidator.validate("  " + "a".repeat(24) + "  "))
+        // 25 chars after trimming (27 raw chars) -> too long
         assertEquals(
             ProfileNameValidator.Error.TOO_LONG,
-            ProfileNameValidator.validate("a".repeat(24) + " ")
+            ProfileNameValidator.validate("a".repeat(25) + "  ")
         )
     }
 

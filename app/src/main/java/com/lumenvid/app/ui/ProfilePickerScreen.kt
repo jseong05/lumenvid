@@ -1,5 +1,7 @@
 package com.lumenvid.app.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -17,13 +19,16 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
@@ -35,8 +40,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -44,10 +51,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.lumenvid.app.R
 import com.lumenvid.domain.model.Profile
 import com.lumenvid.domain.model.ProfileNameValidator
+import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -56,9 +66,24 @@ fun ProfilePickerScreen(
     onProfileActivated: (String) -> Unit
 ) {
     val state by viewModel.uiState.collectAsState()
+    val pinGate by viewModel.pinGate.collectAsState()
     var editingProfile by remember { mutableStateOf<Profile?>(null) }
     var deletingProfile by remember { mutableStateOf<Profile?>(null) }
     var showCreateDialog by remember { mutableStateOf(false) }
+    // Delete-dialog "export first" option: the SAF picker fires after the dialog
+    // closes, so the pending deletion target must survive in state.
+    var pendingDeleteAfterExport by remember { mutableStateOf<Profile?>(null) }
+
+    val createBackupLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        val target = pendingDeleteAfterExport
+        pendingDeleteAfterExport = null
+        if (uri != null && target != null) {
+            viewModel.exportThenDelete(target.id, uri)
+        }
+        // uri == null -> the user cancelled the SAF picker -> deletion aborted.
+    }
 
     Scaffold(
         topBar = {
@@ -125,7 +150,7 @@ fun ProfilePickerScreen(
                             ProfileCard(
                                 profile = profile,
                                 onSelect = {
-                                    viewModel.activateProfile(profile.id) {
+                                    viewModel.onProfileSelected(profile.id) {
                                         onProfileActivated(profile.id)
                                     }
                                 },
@@ -160,14 +185,43 @@ fun ProfilePickerScreen(
     }
 
     deletingProfile?.let { target ->
+        var exportFirst by remember(target.id) { mutableStateOf(false) }
+        // Computed in composable context — stringResource is not callable inside
+        // the confirm button's non-composable onClick lambda.
+        val backupFileName = stringResource(
+            R.string.backup_file_name,
+            target.name.replace(Regex("[/\\\\:]"), "-")
+        )
         AlertDialog(
             onDismissRequest = { deletingProfile = null },
             title = { Text(stringResource(R.string.delete_profile_title)) },
-            text = { Text(stringResource(R.string.delete_profile_message, target.name)) },
+            text = {
+                Column {
+                    Text(stringResource(R.string.delete_profile_message, target.name))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(top = 8.dp)
+                    ) {
+                        Checkbox(
+                            checked = exportFirst,
+                            onCheckedChange = { exportFirst = it }
+                        )
+                        Text(
+                            text = stringResource(R.string.delete_export_first),
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+                }
+            },
             confirmButton = {
                 TextButton(onClick = {
-                    viewModel.deleteProfile(target.id)
                     deletingProfile = null
+                    if (exportFirst) {
+                        pendingDeleteAfterExport = target
+                        createBackupLauncher.launch(backupFileName)
+                    } else {
+                        viewModel.deleteProfile(target.id)
+                    }
                 }) { Text(stringResource(R.string.delete)) }
             },
             dismissButton = {
@@ -177,6 +231,85 @@ fun ProfilePickerScreen(
             }
         )
     }
+
+    pinGate?.let { gate ->
+        PinGateDialog(
+            gate = gate,
+            onSubmit = { pin -> viewModel.submitPin(pin) { onProfileActivated(gate.profileId) } },
+            onDismiss = viewModel::dismissPinGate
+        )
+    }
+}
+
+/**
+ * PROFILE-04: gate dialog shown when entering a PIN-protected profile. Shows
+ * attempts left after wrong tries and a live countdown during the brute-force
+ * cooldown (submit disabled while counting down).
+ */
+@Composable
+private fun PinGateDialog(
+    gate: PinGateUi,
+    onSubmit: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var pin by remember(gate.profileId) { mutableStateOf("") }
+    var cooldownSec by remember(gate.cooldownToken) {
+        mutableIntStateOf(gate.cooldownRemainingSec)
+    }
+
+    LaunchedEffect(gate.cooldownToken) {
+        while (cooldownSec > 0) {
+            delay(1000)
+            cooldownSec -= 1
+        }
+    }
+
+    val errorMessage = gate.errorRes?.let { res ->
+        gate.errorArg?.let { arg -> stringResource(res, arg) } ?: stringResource(res)
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(stringResource(R.string.pin_gate_title, gate.profileName))
+        },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = pin,
+                    onValueChange = { pin = it },
+                    label = { Text(stringResource(R.string.pin_enter)) },
+                    singleLine = true,
+                    isError = errorMessage != null,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                    supportingText = if (errorMessage != null) {
+                        { Text(errorMessage) }
+                    } else {
+                        null
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = pin.isNotEmpty() && cooldownSec <= 0,
+                onClick = { onSubmit(pin) }
+            ) {
+                Text(
+                    if (cooldownSec > 0) {
+                        stringResource(R.string.pin_locked_out, cooldownSec)
+                    } else {
+                        stringResource(R.string.pin_unlock)
+                    }
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
+        }
+    )
 }
 
 @Composable

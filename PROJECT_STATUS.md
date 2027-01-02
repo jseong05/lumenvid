@@ -1,18 +1,17 @@
 # PROJECT_STATUS.md
 
-Status: Batch 3 — unit tests (TEST-01/02) + CI test gate & lint (BUILD-02), pre-CI
+Status: CI test fix + Phase 3 Part 2 (PROFILE-04 PIN lock + backup/restore), pre-CI
 Updated: 2027-01-02
 Last Model: nvidia/z-ai/glm-5.3-flash
-Goal: JVM unit tests for domain validation + data behavior, DataStore isolation tests, CI runs tests before APK release (CI-only builds; no local Gradle on Pi 5)
-Current: :domain pure Kotlin (unchanged), :data testable via ProfileDataStore interface seam, CI = tests gate -> APK -> non-blocking lint
+Goal: green CI tests, per-profile PIN lock (salted PBKDF2, throttle), local-first JSON backup via SAF (CI-only builds; no local Gradle on Pi 5)
+Current: Room stays v2 (pinHash column reused); new :domain security/lock/backup contracts; :data impls + tests; app UI gates + Settings controls
 Completed:
-  - Deps: toml += junit 4.13.2, kotlinx-coroutines-test 1.9.0 (Kotlin 2.0.20-compatible); :domain testImplementation junit4; :data testImplementation junit4 + coroutines-test. NO MockK/Robolectric (fakes + interface seam instead)
-  - :data testOptions.unitTests.isReturnDefaultValues = true (android.util.Log on cleanup-failure path returns defaults in JVM tests)
-  - Refactor for testability: ProfileDataStore -> interface + ProfileDataStoreImpl (DataStore<Preferences> injected); new data/di/DataStoreModule.kt (@Provides DataStore + @Binds impl); ProfileRepositoryImpl import path unchanged
-  - TEST-01 domain: ProfileNameValidatorTest — blank, trim, 24/25 length on trimmed value, case-insensitive duplicate, own-name exemption (PROFILE-02 contract)
-  - TEST-01 data: ProfileRepositoryImplTest — FakeProfileDao runs REAL @Transaction default logic (activate/deleteAndPromoteActive); create/read mapping, exactly-one-active, activation failure for unknown id + no state change, delete-active promotes most recent, delete-last clears active, delete non-active keeps active, namespace cleared on delete, CancellationException rethrown (Room delete still happened), IOException/RuntimeException absorbed
-  - TEST-02: ProfileDataStoreImplTest on a REAL PreferenceDataStore (temp file, pure JVM) — no cross-profile leak, same key different profiles, clearNamespace removes only "a:" keys (prefix trap "ab:" preserved), unknown namespace no-op, rewrite after clear
-  - BUILD-02: build.yml adds "Run unit tests" gate (gradle :domain:test :data:testDebugUnitTest) BEFORE assembleDebug; tests failing = no APK/release. Android Lint step added LAST with continue-on-error: true (non-blocking baseline; flip to blocking after warnings cleaned)
-  - YAML gotcha fixed: step name colon+space broke the workflow ("gate: domain" -> "gate, domain")
+  - CI FIX: ProfileNameValidatorTest trimmed-length case was WRONG (a*24+" " trims to 24 = VALID); test math corrected — validator was already correct (trim before length)
+  - PROFILE-04 storage: PinHasher (:domain, pure JVM) — PBKDF2WithHmacSHA256, SecureRandom 16B salt, 60k iters, MessageDigest.isEqual, strict ASCII-digit 4-6 validation, self-describing "pbkdf2sha256:iter:salt:hash" encoding; NO plaintext PIN, NO logging
+  - ProfileLockRepository (:domain) + impl (:data): set/change/remove/verify + in-memory per-profile unlock session; brute-force throttle: 5 wrong -> 30 s cooldown (LockedOut(retryAfterMs)); InvalidNewPin never burns an attempt; clearSession on delete
+  - Backup: versioned JSON (schemaVersion 1, kotlinx-serialization 1.7.3) — profile metadata + preferences; pinHash NEVER exported (model has no field, asserted in tests); ProfileBackupRepository (:domain) + impl: restore validates schema/name (ProfileNameValidator), auto-suffixes name conflicts within 24-char limit, regenerates taken IDs, never overwrites/auto-activates
+  - SAF: CreateDocument/OpenDocument via BackupFileStore (:app) — zero storage permissions; export-then-delete option in delete dialog (export failure keeps the profile)
+  - UI: PIN gate dialog on picker (attempts left + live cooldown countdown, numeric-password keyboard); Settings tab: Set/Change/Remove PIN dialogs + Export/Import backup cards + auto-clearing feedback
+  - Tests: PinHasherTest (:domain, 8), ProfileBackupRepositoryImplTest (:data, 12), readNamespace cases; shared fakes extracted to data/src/test Fakes.kt; CI command unchanged (:domain:test :data:testDebugUnitTest)
 Blockers: none (CI verification pending on next GitHub Actions run)
-Next: Commit + push, verify CI test gate green, review lint report, then decide blocking lint + Phase 3 Part 2 (PIN lock)
+Next: Commit + push, CI verify, device test: PIN gate flow, cooldown, backup export/import round-trip, delete-with-export

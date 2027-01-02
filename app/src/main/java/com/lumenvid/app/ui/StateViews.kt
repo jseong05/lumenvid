@@ -1,5 +1,6 @@
 package com.lumenvid.app.ui
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -15,6 +16,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.lumenvid.app.R
+
+/**
+ * Transient one-line feedback (PIN/backup actions). Rendered via
+ * stringResource(res) or stringResource(res, arg) depending on [formatArg].
+ */
+data class UiMessage(@StringRes val res: Int, val formatArg: Any? = null)
 
 /** UI-03: shared clean Material 3 loading state. */
 @Composable

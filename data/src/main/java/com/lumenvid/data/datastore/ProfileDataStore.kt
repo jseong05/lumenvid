@@ -15,6 +15,11 @@ import kotlinx.coroutines.flow.first
 interface ProfileDataStore {
     suspend fun saveString(profileId: String, key: String, value: String)
     suspend fun readString(profileId: String, key: String, default: String): String
+
+    /** All "${profileId}:key" -> value entries with the namespace prefix stripped
+     *  (used by profile backup export; only String values are returned). */
+    suspend fun readNamespace(profileId: String): Map<String, String>
+
     suspend fun clearNamespace(profileId: String)
 }
 
@@ -38,6 +43,16 @@ class ProfileDataStoreImpl @Inject constructor(
     override suspend fun readString(profileId: String, key: String, default: String): String {
         val preferences = dataStore.data.first()
         return preferences[stringPreferencesKey(namespacedKey(profileId, key))] ?: default
+    }
+
+    override suspend fun readNamespace(profileId: String): Map<String, String> {
+        val prefix = "${profileId}:"
+        return dataStore.data.first().asMap()
+            .mapNotNull { (key, value) ->
+                val stringValue = value as? String ?: return@mapNotNull null
+                if (key.name.startsWith(prefix)) key.name.removePrefix(prefix) to stringValue else null
+            }
+            .toMap()
     }
 
     override suspend fun clearNamespace(profileId: String) {

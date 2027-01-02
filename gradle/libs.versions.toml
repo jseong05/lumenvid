@@ -14,6 +14,7 @@ coreKtx = "1.13.1"
 hiltNavigationCompose = "1.1.0"
 junit = "4.13.2"
 kotlinxCoroutinesTest = "1.9.0"
+kotlinxSerializationJson = "1.7.3"
 
 [libraries]
 # AndroidX Compose
@@ -46,10 +47,14 @@ org-jetbrains-kotlin-stdlib = { group = "org.jetbrains.kotlin", name = "kotlin-s
 junit4 = { group = "junit", name = "junit", version.ref = "junit" }
 kotlinx-coroutines-test = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-test", version.ref = "kotlinxCoroutinesTest" }
 
+# Backup JSON (Phase 3 Part 2)
+kotlinx-serialization-json = { group = "org.jetbrains.kotlinx", name = "kotlinx-serialization-json", version.ref = "kotlinxSerializationJson" }
+
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
 android-library = { id = "com.android.library", version.ref = "agp" }
 kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
+kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
 ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
 hilt = { id = "com.google.dagger.hilt.android", version.ref = "hilt" }

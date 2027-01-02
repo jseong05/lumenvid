@@ -93,6 +93,22 @@ class ProfileDataStoreImplTest {
     }
 
     @Test
+    fun `readNamespace returns only that profile's keys with prefix stripped`() = runTest {
+        store.saveString("a", "dark_mode", "true")
+        store.saveString("a", "theme", "violet")
+        store.saveString("b", "dark_mode", "false")
+
+        val namespace = store.readNamespace("a")
+
+        assertEquals(mapOf("dark_mode" to "true", "theme" to "violet"), namespace)
+    }
+
+    @Test
+    fun `readNamespace on unknown profile returns empty map`() = runTest {
+        assertEquals(emptyMap<String, String>(), store.readNamespace("ghost"))
+    }
+
+    @Test
     fun `cleared keys can be written again`() = runTest {
         store.saveString("a", "k1", "old")
         store.clearNamespace("a")

@@ -1,7 +1,7 @@
 package com.lumenvid.data.repository
 
-import com.lumenvid.data.datastore.ProfileDataStore
-import com.lumenvid.data.db.ProfileDao
+import com.lumenvid.data.FakeProfileDao
+import com.lumenvid.data.FakeProfileDataStore
 import com.lumenvid.data.db.ProfileEntity
 import com.lumenvid.domain.model.Profile
 import java.io.IOException
@@ -16,66 +16,9 @@ import org.junit.Before
 import org.junit.Test
 
 /**
- * In-memory stand-in for the Room DAO. It deliberately does NOT override the
- * @Transaction default methods (setActiveProfile / deleteAndPromoteActive) so the
- * real transaction logic (clearActive + activate, delete + promote) is executed
- * and verified — no Robolectric or in-memory Room required.
- */
-private class FakeProfileDao : ProfileDao {
-    val rows = linkedMapOf<String, ProfileEntity>()
-
-    override suspend fun insert(profile: ProfileEntity) {
-        rows[profile.id] = profile // OnConflictStrategy.REPLACE semantics
-    }
-
-    override suspend fun delete(id: String) {
-        rows.remove(id)
-    }
-
-    override suspend fun getById(id: String): ProfileEntity? = rows[id]
-
-    override suspend fun getActive(): ProfileEntity? = rows.values.firstOrNull { it.isActive }
-
-    override suspend fun getAll(): List<ProfileEntity> =
-        rows.values.sortedByDescending { it.createdAt }
-
-    override suspend fun clearActive() {
-        rows.keys.toList().forEach { id ->
-            rows[id] = rows.getValue(id).copy(isActive = false)
-        }
-    }
-
-    override suspend fun activate(id: String) {
-        rows[id]?.let { rows[id] = it.copy(isActive = true) }
-    }
-
-    override suspend fun getLatest(): ProfileEntity? = rows.values.maxByOrNull { it.createdAt }
-}
-
-/** Records calls and injects failures on demand (TEST-01 ARCH-04 coverage). */
-private class FakeProfileDataStore : ProfileDataStore {
-    val saved = mutableMapOf<String, String>()
-    val clearedNamespaces = mutableListOf<String>()
-    var clearError: Exception? = null
-
-    override suspend fun saveString(profileId: String, key: String, value: String) {
-        saved["$profileId:$key"] = value
-    }
-
-    override suspend fun readString(profileId: String, key: String, default: String): String =
-        saved["$profileId:$key"] ?: default
-
-    override suspend fun clearNamespace(profileId: String) {
-        clearError?.let { throw it }
-        clearedNamespaces += profileId
-        saved.keys.filter { it.startsWith("$profileId:") }.forEach { saved.remove(it) }
-    }
-}
-
-/**
- * TEST-01: ProfileRepositoryImpl behavior on top of real DAO transaction logic.
- * android.util.Log on the cleanup-failure path returns default values via
- * testOptions.unitTests.isReturnDefaultValues (no Robolectric).
+ * TEST-01: ProfileRepositoryImpl behavior on top of real DAO transaction logic
+ * (shared fakes in Fakes.kt). android.util.Log on the cleanup-failure path
+ * returns default values via testOptions.unitTests.isReturnDefaultValues.
  */
 class ProfileRepositoryImplTest {
 

@@ -1,13 +1,20 @@
 package com.lumenvid.app.ui
 
+import android.net.Uri
 import android.util.Log
 import androidx.annotation.StringRes
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.lumenvid.app.R
+import com.lumenvid.app.backup.BackupFileStore
 import com.lumenvid.domain.model.Profile
+import com.lumenvid.domain.repository.PinVerifyResult
+import com.lumenvid.domain.repository.ProfileBackupRepository
+import com.lumenvid.domain.repository.ProfileLockRepository
 import com.lumenvid.domain.repository.ProfileRepository
+import com.lumenvid.domain.repository.RestoreResult
+import com.lumenvid.domain.security.PinHasher
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlin.coroutines.cancellation.CancellationException
@@ -37,6 +44,9 @@ sealed interface HomeUiState {
 class HomeViewModel @Inject constructor(
     private val savedStateHandle: SavedStateHandle,
     private val repository: ProfileRepository,
+    private val lockRepository: ProfileLockRepository,
+    private val backupRepository: ProfileBackupRepository,
+    private val backupFileStore: BackupFileStore,
     private val themeController: ThemeController
 ) : ViewModel() {
 
@@ -48,6 +58,10 @@ class HomeViewModel @Inject constructor(
 
     /** UI-01: selected tab survives rotation AND process death via SavedStateHandle. */
     val selectedTab: StateFlow<Int> = savedStateHandle.getStateFlow(SELECTED_TAB_KEY, 0)
+
+    /** Transient PIN/backup feedback for the Settings tab (auto-cleared by UI). */
+    private val _actionMessage = MutableStateFlow<UiMessage?>(null)
+    val actionMessage: StateFlow<UiMessage?> = _actionMessage.asStateFlow()
 
     init {
         load()
@@ -79,6 +93,139 @@ class HomeViewModel @Inject constructor(
             } catch (e: Exception) {
                 Log.w(TAG, "Failed to load profile $profileId", e)
                 HomeUiState.Error(R.string.error_generic)
+            }
+        }
+    }
+
+    fun clearActionMessage() {
+        _actionMessage.value = null
+    }
+
+    // ---- PROFILE-04: PIN management (Settings tab) ----
+
+    /** Validates format + confirmation locally, then persists the hash. */
+    fun setPin(pin: String, confirm: String) {
+        if (!validateNewPin(pin, confirm)) return
+        viewModelScope.launch {
+            val result = try {
+                lockRepository.setPin(profileId, pin)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "setPin failed", e)
+                null
+            }
+            when {
+                result == null -> _actionMessage.value = UiMessage(R.string.pin_error)
+                result.isSuccess -> {
+                    load()
+                    _actionMessage.value = UiMessage(R.string.pin_set_success)
+                }
+                else -> _actionMessage.value = UiMessage(R.string.pin_error)
+            }
+        }
+    }
+
+    fun changePin(currentPin: String, newPin: String, confirm: String) {
+        if (!validateNewPin(newPin, confirm)) return
+        viewModelScope.launch {
+            val result = try {
+                lockRepository.changePin(profileId, currentPin, newPin)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "changePin failed", e)
+                null
+            }
+            handlePinResult(result)
+        }
+    }
+
+    fun removePin(currentPin: String) {
+        viewModelScope.launch {
+            val result = try {
+                lockRepository.removePin(profileId, currentPin)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "removePin failed", e)
+                null
+            }
+            if (result is PinVerifyResult.Success) {
+                load()
+                _actionMessage.value = UiMessage(R.string.pin_removed)
+            } else {
+                handlePinResult(result)
+            }
+        }
+    }
+
+    private fun validateNewPin(pin: String, confirm: String): Boolean {
+        if (!PinHasher.isValidPinFormat(pin)) {
+            _actionMessage.value = UiMessage(R.string.pin_invalid_format)
+            return false
+        }
+        if (pin != confirm) {
+            _actionMessage.value = UiMessage(R.string.pin_mismatch)
+            return false
+        }
+        return true
+    }
+
+    private suspend fun handlePinResult(result: PinVerifyResult?) {
+        _actionMessage.value = when (result) {
+            PinVerifyResult.Success -> UiMessage(R.string.pin_changed)
+            is PinVerifyResult.WrongPin ->
+                UiMessage(R.string.pin_wrong, result.attemptsRemaining)
+            is PinVerifyResult.LockedOut ->
+                UiMessage(R.string.pin_locked_out, (result.retryAfterMs / 1000).toInt() + 1)
+            PinVerifyResult.InvalidNewPin -> UiMessage(R.string.pin_invalid_format)
+            PinVerifyResult.NoPinSet -> UiMessage(R.string.pin_error)
+            null -> UiMessage(R.string.pin_error)
+        }
+    }
+
+    // ---- Phase 3 Part 2: profile backup export/import (SAF) ----
+
+    fun exportBackup(uri: Uri) {
+        viewModelScope.launch {
+            try {
+                val json = backupRepository.createBackupJson(profileId)
+                _actionMessage.value =
+                    if (backupFileStore.write(uri, json)) {
+                        UiMessage(R.string.backup_export_success)
+                    } else {
+                        UiMessage(R.string.backup_export_failed)
+                    }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "exportBackup failed", e)
+                _actionMessage.value = UiMessage(R.string.backup_export_failed)
+            }
+        }
+    }
+
+    fun importBackup(uri: Uri) {
+        viewModelScope.launch {
+            val text = backupFileStore.read(uri)
+            if (text == null) {
+                _actionMessage.value = UiMessage(R.string.backup_import_failed)
+                return@launch
+            }
+            val result = try {
+                backupRepository.restoreBackup(text)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "importBackup failed", e)
+                null
+            }
+            _actionMessage.value = when (result) {
+                is RestoreResult.Success ->
+                    UiMessage(R.string.backup_import_success, result.importedProfiles)
+                is RestoreResult.Failure -> UiMessage(R.string.backup_import_failed)
+                null -> UiMessage(R.string.backup_import_failed)
             }
         }
     }

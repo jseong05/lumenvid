@@ -1,6 +1,7 @@
 plugins {
     alias(libs.plugins.android.library)
     alias(libs.plugins.kotlin.android)
+    alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
     alias(libs.plugins.hilt)
 }
@@ -44,6 +45,9 @@ dependencies {
 
     // Preferences DataStore
     implementation(libs.androidx.datastore.preferences)
+
+    // Profile backup JSON (Phase 3 Part 2)
+    implementation(libs.kotlinx.serialization.json)
 
     // Hilt
     implementation(libs.com.google.dagger.hilt.android)

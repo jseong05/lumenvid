@@ -1,18 +1,25 @@
 package com.lumenvid.app.ui
 
+import android.net.Uri
 import android.util.Log
 import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.lumenvid.app.R
+import com.lumenvid.app.backup.BackupFileStore
 import com.lumenvid.domain.model.Profile
+import com.lumenvid.domain.repository.PinVerifyResult
+import com.lumenvid.domain.repository.ProfileBackupRepository
+import com.lumenvid.domain.repository.ProfileLockRepository
 import com.lumenvid.domain.repository.ProfileRepository
+import com.lumenvid.domain.security.PinHasher
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
@@ -27,8 +34,21 @@ sealed interface ProfilePickerUiState {
 }
 
 /**
- * ARCH-01/02: Composables no longer touch ProfileRepository directly — all
- * profile operations go through this Hilt ViewModel and are exposed as StateFlow.
+ * PROFILE-04: PIN gate shown between "activate profile" and actually entering
+ * it. errorArg carries the attempts-remaining or seconds value for the message.
+ */
+data class PinGateUi(
+    val profileId: String,
+    val profileName: String,
+    @StringRes val errorRes: Int? = null,
+    val errorArg: Int? = null,
+    val cooldownToken: Long = 0L,
+    val cooldownRemainingSec: Int = 0
+)
+
+/**
+ * ARCH-01/02: Composables no longer touch repositories directly — all profile
+ * operations go through this Hilt ViewModel and are exposed as StateFlow.
  * ARCH-04: every repository call is wrapped; CancellationException is always
  * rethrown (never swallowed — that would break structured concurrency), any other
  * failure maps to a user-facing Error state instead of crashing or vanishing.
@@ -36,11 +56,17 @@ sealed interface ProfilePickerUiState {
 @HiltViewModel
 class ProfilePickerViewModel @Inject constructor(
     private val repository: ProfileRepository,
+    private val lockRepository: ProfileLockRepository,
+    private val backupRepository: ProfileBackupRepository,
+    private val backupFileStore: BackupFileStore,
     private val themeController: ThemeController
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow<ProfilePickerUiState>(ProfilePickerUiState.Loading)
     val uiState: StateFlow<ProfilePickerUiState> = _uiState.asStateFlow()
+
+    private val _pinGate = MutableStateFlow<PinGateUi?>(null)
+    val pinGate: StateFlow<PinGateUi?> = _pinGate.asStateFlow()
 
     init {
         load()
@@ -62,8 +88,12 @@ class ProfilePickerViewModel @Inject constructor(
         }
     }
 
-    /** DATA-06 wiring: navigation only happens through onSuccess. */
-    fun activateProfile(id: String, onSuccess: () -> Unit) {
+    /**
+     * PROFILE-04: activation succeeds first (marking active is harmless), then a
+     * PIN-protected profile that is not unlocked yet opens the PIN gate instead
+     * of navigating. [onReady] runs only when the profile may actually be entered.
+     */
+    fun onProfileSelected(id: String, onReady: () -> Unit) {
         viewModelScope.launch {
             val result = try {
                 repository.setActiveProfile(id)
@@ -74,12 +104,55 @@ class ProfilePickerViewModel @Inject constructor(
                 Result.failure(e)
             }
             result.onSuccess {
-                applyProfileTheme(id)
-                onSuccess()
+                if (lockRepository.hasPin(id) && !lockRepository.isUnlocked(id)) {
+                    _pinGate.value = PinGateUi(
+                        profileId = id,
+                        profileName = repository.getProfile(id)?.name.orEmpty()
+                    )
+                } else {
+                    enterProfile(id, onReady)
+                }
             }.onFailure {
                 _uiState.value = ProfilePickerUiState.Error(R.string.error_generic)
             }
         }
+    }
+
+    fun submitPin(pin: String, onReady: () -> Unit) {
+        val gate = _pinGate.value ?: return
+        if (!PinHasher.isValidPinFormat(pin)) {
+            _pinGate.update { it.copy(errorRes = R.string.pin_invalid_format, errorArg = null) }
+            return
+        }
+        viewModelScope.launch {
+            when (val result = lockRepository.verifyPin(gate.profileId, pin)) {
+                is PinVerifyResult.Success -> {
+                    _pinGate.value = null
+                    enterProfile(gate.profileId, onReady)
+                }
+                is PinVerifyResult.WrongPin -> _pinGate.update {
+                    it.copy(errorRes = R.string.pin_wrong, errorArg = result.attemptsRemaining)
+                }
+                is PinVerifyResult.LockedOut -> _pinGate.update {
+                    it.copy(
+                        errorRes = R.string.pin_locked_out,
+                        errorArg = (result.retryAfterMs / 1000).toInt() + 1,
+                        cooldownToken = System.currentTimeMillis(),
+                        cooldownRemainingSec = (result.retryAfterMs / 1000).toInt() + 1
+                    )
+                }
+                // PIN was removed meanwhile -> nothing to gate.
+                PinVerifyResult.NoPinSet -> {
+                    _pinGate.value = null
+                    enterProfile(gate.profileId, onReady)
+                }
+                PinVerifyResult.InvalidNewPin -> Unit // unreachable in verify path
+            }
+        }
+    }
+
+    fun dismissPinGate() {
+        _pinGate.value = null
     }
 
     fun saveProfile(profile: Profile, onDone: () -> Unit) {
@@ -101,6 +174,7 @@ class ProfilePickerViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 repository.deleteProfile(id)
+                lockRepository.clearSession(id)
                 load()
             } catch (e: CancellationException) {
                 throw e
@@ -109,6 +183,33 @@ class ProfilePickerViewModel @Inject constructor(
                 _uiState.value = ProfilePickerUiState.Error(R.string.error_generic)
             }
         }
+    }
+
+    /** Delete dialog option: export a backup first, only then delete. If the
+     *  export fails the profile is NOT deleted (fail-safe). */
+    fun exportThenDelete(id: String, uri: Uri) {
+        viewModelScope.launch {
+            try {
+                val json = backupRepository.createBackupJson(id)
+                if (!backupFileStore.write(uri, json)) {
+                    _uiState.value = ProfilePickerUiState.Error(R.string.backup_export_failed)
+                    return@launch
+                }
+                repository.deleteProfile(id)
+                lockRepository.clearSession(id)
+                load()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Export-then-delete failed for $id", e)
+                _uiState.value = ProfilePickerUiState.Error(R.string.backup_export_failed)
+            }
+        }
+    }
+
+    private suspend fun enterProfile(id: String, onReady: () -> Unit) {
+        applyProfileTheme(id)
+        onReady()
     }
 
     /** ARCH-06: align the global theme with the profile being opened (best-effort). */
