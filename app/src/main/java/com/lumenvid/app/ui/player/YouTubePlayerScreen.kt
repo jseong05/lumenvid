@@ -1,6 +1,9 @@
 package com.lumenvid.app.ui.player
 
+import android.util.Log
+import android.webkit.ConsoleMessage
 import android.webkit.JavascriptInterface
+import android.webkit.WebChromeClient
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -307,15 +310,35 @@ private fun PlayerWebView(
             WebView(ctx).apply {
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
+                settings.databaseEnabled = true
                 settings.mediaPlaybackRequiresUserGesture = false
                 // Everything the player loads is HTTPS; no mixed content.
                 settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                 webViewClient = WebViewClient()
+                // Debug-only console piping: shows YouTube's exact embed error /
+                // origin warnings in `adb logcat -s YTPlayer`. No sensitive data.
+                webChromeClient = object : WebChromeClient() {
+                    override fun onConsoleMessage(message: ConsoleMessage): Boolean {
+                        Log.d(
+                            TAG,
+                            "yt[${message.messageLevel()}] ${message.message()}" +
+                                " (${message.sourceId()}:${message.lineNumber()})"
+                        )
+                        return true
+                    }
+                }
                 addJavascriptInterface(bridge, BRIDGE_NAME)
-                // Base URL must match the playerVars origin (fixes 152-class
-                // embed errors); NO custom User-Agent / fake headers.
+                // 152-4 ROOT FIX: the host page must NOT pretend to be
+                // youtube.com (that reads as origin spoofing and gets rejected).
+                // Use the app's REAL origin as the base URL, and pass the SAME
+                // value as the playerVars `origin` — YouTube then validates the
+                // iframe Referer/Origin against an honest app origin. The
+                // <meta name="referrer"> in the HTML head governs the Referer
+                // the child iframe request carries (strict-origin-when-cross-
+                // origin). NO custom User-Agent, NO fake headers, NO stream
+                // extraction — official IFrame API only.
                 loadDataWithBaseURL(
-                    "https://www.youtube.com",
+                    APP_ORIGIN,
                     buildPlayerHtml(viewModel.videoId),
                     "text/html",
                     "UTF-8",
@@ -373,6 +396,13 @@ private fun buildStubVideo(videoId: String) =
     )
 
 private const val BRIDGE_NAME = "AndroidBridge"
+private const val TAG = "YTPlayer"
+
+/**
+ * The app's real web origin, used as the WebView document base URL AND as the
+ * IFrame API `origin`. Must stay in sync with buildPlayerHtml's playerVars.
+ */
+private const val APP_ORIGIN = "https://com.lumenvid.app"
 
 private fun buildPlayerHtml(videoId: String): String = """
 <!DOCTYPE html>
@@ -391,7 +421,7 @@ function onYouTubeIframeAPIReady() {
     width: '100%',
     height: '100%',
     videoId: '$videoId',
-    playerVars: {'rel': 0, 'playsinline': 1, 'modestbranding': 1, 'enablejsapi': 1, 'origin': 'https://www.youtube.com'},
+    playerVars: {'rel': 0, 'playsinline': 1, 'modestbranding': 1, 'enablejsapi': 1, 'origin': '$APP_ORIGIN'},
     events: {
       'onReady': function(e) { e.target.playVideo(); AndroidBridge.onReady(); },
       'onStateChange': function(e) { AndroidBridge.onState(String(e.data)); },
