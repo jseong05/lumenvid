@@ -13,6 +13,7 @@ import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
+import com.lumenvid.app.player.LocalMediaService
 import com.lumenvid.domain.playback.AbLoopState
 import com.lumenvid.domain.playback.PlaybackSpeed
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -164,7 +165,9 @@ class LocalPlayerViewModel @Inject constructor(
     fun cycleSpeed() {
         val next = PlaybackSpeed.next(_playbackSpeed.value)
         _playbackSpeed.value = next
-        controller?.playbackParameters = controller?.playbackParameters?.withSpeed(next)
+        val player = controller ?: return
+        // Player.getPlaybackParameters() is documented non-null.
+        player.playbackParameters = player.playbackParameters.withSpeed(next)
     }
 
     fun setLoopA() {

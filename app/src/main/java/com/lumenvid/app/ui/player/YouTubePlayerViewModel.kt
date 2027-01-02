@@ -71,19 +71,10 @@ class YouTubePlayerViewModel @Inject constructor(
                     .firstOrNull { it.videoId == videoId }
                 _videoTitle.value = meta?.title.orEmpty()
                 _isFavorite.value = contentRepository.isFavorite(profileId, videoId)
-                meta?.let {
-                    contentRepository.recordWatch(
-                        profileId,
-                        YouTubeVideo(
-                            videoId = videoId,
-                            channelId = null,
-                            title = it.title,
-                            channelTitle = it.channelTitle,
-                            thumbnailUrl = it.thumbnailUrl,
-                            durationSeconds = it.durationSeconds
-                        )
-                    )
-                }
+                // NOTE: no re-recordWatch() here — the row already exists (it was
+                // written when the user tapped the video) and WatchHistoryDao's
+                // REPLACE upsert with lastPositionMs=0 would WIPE the resume
+                // position. Playback position is saved by savePosition() below.
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

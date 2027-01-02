@@ -161,7 +161,7 @@ class SearchViewModel @Inject constructor(
         _shortsFilterEnabled.value = enabled
         viewModelScope.launch {
             try {
-                contentRepository.saveShortsFilterEnabled(profileId, enabled)
+                contentRepository.setShortsFilterEnabled(profileId, enabled)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
