@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -437,15 +438,18 @@ private fun ProfileEditDialog(
                     style = MaterialTheme.typography.labelLarge,
                     modifier = Modifier.padding(top = 16.dp, bottom = 8.dp)
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ProfileUiPresets.colorPresets.forEach { preset ->
+                // Phase 7 polish: LazyRow so narrow screens scroll instead of
+                // squishing/clipping; uniform 36 dp swatches + selected ring.
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(ProfileUiPresets.colorPresets, key = { it.key }) { preset ->
+                        val selected = colorKey == preset.key
                         Box(
                             modifier = Modifier
-                                .size(32.dp)
+                                .size(36.dp)
                                 .background(preset.color, CircleShape)
                                 .border(
-                                    width = if (colorKey == preset.key) 3.dp else 1.dp,
-                                    color = if (colorKey == preset.key) {
+                                    width = if (selected) 3.dp else 1.dp,
+                                    color = if (selected) {
                                         MaterialTheme.colorScheme.onSurface
                                     } else {
                                         MaterialTheme.colorScheme.outline
@@ -461,14 +465,42 @@ private fun ProfileEditDialog(
                     style = MaterialTheme.typography.labelLarge,
                     modifier = Modifier.padding(top = 16.dp, bottom = 8.dp)
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    ProfileUiPresets.iconPresets.forEach { preset ->
-                        IconButton(onClick = { iconKey = preset.key }) {
+                // Phase 7 polish: was a single Row — 7 uniform-size icon buttons
+                // overflowed the dialog width, squishing icon 6 and clipping icon
+                // 7 on narrow phones. LazyRow scrolls; every hit target is a fixed
+                // 48 dp circle with a crisp selected-state highlight.
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(ProfileUiPresets.iconPresets, key = { it.key }) { preset ->
+                        val selected = iconKey == preset.key
+                        val accent = ProfileUiPresets.colorFor(colorKey)
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .background(
+                                    color = if (selected) {
+                                        accent.copy(alpha = 0.18f)
+                                    } else {
+                                        Color.Transparent
+                                    },
+                                    shape = CircleShape
+                                )
+                                .border(
+                                    width = if (selected) 2.dp else 0.dp,
+                                    color = if (selected) {
+                                        accent
+                                    } else {
+                                        Color.Transparent
+                                    },
+                                    shape = CircleShape
+                                )
+                                .clickable { iconKey = preset.key },
+                            contentAlignment = Alignment.Center
+                        ) {
                             Icon(
                                 imageVector = preset.icon,
                                 contentDescription = preset.key,
-                                tint = if (iconKey == preset.key) {
-                                    ProfileUiPresets.colorFor(colorKey)
+                                tint = if (selected) {
+                                    accent
                                 } else {
                                     MaterialTheme.colorScheme.onSurfaceVariant
                                 }
