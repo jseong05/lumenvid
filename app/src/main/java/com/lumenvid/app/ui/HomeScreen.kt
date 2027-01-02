@@ -29,54 +29,98 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.lumenvid.app.R
-import com.lumenvid.core.theme.LumenvidTheme
 import com.lumenvid.domain.model.Profile
-import com.lumenvid.domain.repository.ProfileRepository
-import kotlinx.coroutines.launch
 
 private data class HomeTab(val labelRes: Int, val statusRes: Int, val icon: androidx.compose.ui.graphics.vector.ImageVector)
 
-@OptIn(ExperimentalMaterial3Api::class)
+private val homeTabs = listOf(
+    HomeTab(R.string.tab_home, R.string.phase_status_home, Icons.Filled.Home),
+    HomeTab(R.string.tab_search, R.string.phase_status_search, Icons.Filled.Search),
+    HomeTab(R.string.tab_library, R.string.phase_status_library, Icons.Filled.Star),
+    HomeTab(R.string.tab_local, R.string.phase_status_local, Icons.Filled.PlayArrow),
+    HomeTab(R.string.tab_settings, R.string.phase_status_settings, Icons.Filled.Settings)
+)
+
 @Composable
 fun HomeScreen(
-    profileRepository: ProfileRepository,
-    profileId: String,
+    viewModel: HomeViewModel,
     onSwitchProfile: () -> Unit
 ) {
-    val scope = rememberCoroutineScope()
-    var profile by remember { mutableStateOf<Profile?>(null) }
-    var isDark by remember { mutableStateOf(false) }
-    var selectedTab by remember { mutableIntStateOf(0) }
+    val state by viewModel.uiState.collectAsState()
+    val selectedTab by viewModel.selectedTab.collectAsState()
 
-    val tabs = listOf(
-        HomeTab(R.string.tab_home, R.string.phase_status_home, Icons.Filled.Home),
-        HomeTab(R.string.tab_search, R.string.phase_status_search, Icons.Filled.Search),
-        HomeTab(R.string.tab_library, R.string.phase_status_library, Icons.Filled.Star),
-        HomeTab(R.string.tab_local, R.string.phase_status_local, Icons.Filled.PlayArrow),
-        HomeTab(R.string.tab_settings, R.string.phase_status_settings, Icons.Filled.Settings)
-    )
+    when (val s = state) {
+        // UI-03
+        HomeUiState.Loading -> LoadingState()
 
-    LaunchedEffect(profileId) {
-        profile = profileRepository.getProfile(profileId)
-        isDark = profileRepository.readPreference(profileId, "dark_mode", "") == "true"
+        // ARCH-05 / UI-04: deleted or invalid profileId -> recoverable error UI.
+        HomeUiState.ProfileNotFound -> ProfileNotFoundState(onBack = onSwitchProfile)
+
+        // ARCH-04: DB/DataStore failure -> user-facing message + retry.
+        is HomeUiState.Error -> ErrorState(messageRes = s.messageRes, onRetry = viewModel::load)
+
+        is HomeUiState.Success -> HomeContent(
+            profile = s.profile,
+            isDark = s.isDark,
+            selectedTab = selectedTab,
+            onSelectTab = viewModel::selectTab,
+            onToggleDark = viewModel::setDarkTheme,
+            onSwitchProfile = onSwitchProfile
+        )
     }
+}
 
-    val accent = ProfileUiPresets.colorFor(profile?.colorKey ?: "violet")
+@Composable
+private fun ProfileNotFoundState(onBack: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(24.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(
+                imageVector = Icons.Filled.Person,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(48.dp)
+            )
+            Text(
+                text = stringResource(R.string.profile_not_found),
+                style = MaterialTheme.typography.bodyLarge,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(top = 16.dp)
+            )
+            Button(onClick = onBack, modifier = Modifier.padding(top = 16.dp)) {
+                Text(stringResource(R.string.back_to_profiles))
+            }
+        }
+    }
+}
 
-    LumenvidTheme(darkTheme = isDark) {
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun HomeContent(
+    profile: Profile,
+    isDark: Boolean,
+    selectedTab: Int,
+    onSelectTab: (Int) -> Unit,
+    onToggleDark: (Boolean) -> Unit,
+    onSwitchProfile: () -> Unit
+) {
+    val accent = ProfileUiPresets.colorFor(profile.colorKey)
+    // ARCH-06: no LumenvidTheme wrapper here — the global theme is applied once in
+    // MainActivity from ThemeController, so there is no nested/duplicate theme and
+    // no flash when the dark preference flips during profile switch.
     Scaffold(
         topBar = {
             TopAppBar(
@@ -89,13 +133,13 @@ fun HomeScreen(
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
-                                imageVector = ProfileUiPresets.iconFor(profile?.iconKey ?: "person"),
-                                contentDescription = profile?.name,
+                                imageVector = ProfileUiPresets.iconFor(profile.iconKey),
+                                contentDescription = profile.name,
                                 tint = Color.White
                             )
                         }
                         Text(
-                            text = stringResource(R.string.welcome_profile, profile?.name ?: "..."),
+                            text = stringResource(R.string.welcome_profile, profile.name),
                             style = MaterialTheme.typography.titleLarge,
                             modifier = Modifier.padding(start = 12.dp)
                         )
@@ -122,14 +166,7 @@ fun HomeScreen(
                 )
                 Switch(
                     checked = isDark,
-                    onCheckedChange = { enabled ->
-                        isDark = enabled
-                        scope.launch {
-                            profileRepository.savePreference(
-                                profileId, "dark_mode", enabled.toString()
-                            )
-                        }
-                    }
+                    onCheckedChange = onToggleDark
                 )
             }
             Button(
@@ -146,23 +183,34 @@ fun HomeScreen(
                     .padding(16.dp)
             ) {
                 Text(
-                    text = stringResource(tabs[selectedTab].statusRes),
+                    // coerceIn guards against a stale restored tab index (state
+                    // restoration or future tab-count changes must never crash).
+                    text = stringResource(homeTabs[selectedTab.coerceIn(homeTabs.indices)].statusRes),
                     style = MaterialTheme.typography.bodyLarge,
                     modifier = Modifier.padding(16.dp)
                 )
             }
             Spacer(modifier = Modifier.weight(1f))
             NavigationBar {
-                tabs.forEachIndexed { index, tab ->
+                homeTabs.forEachIndexed { index, tab ->
                     NavigationBarItem(
                         selected = selectedTab == index,
-                        onClick = { selectedTab = index },
-                        icon = { Icon(tab.icon, contentDescription = null, tint = if (selectedTab == index) accent else MaterialTheme.colorScheme.onSurfaceVariant) },
+                        onClick = { onSelectTab(index) },
+                        icon = {
+                            Icon(
+                                tab.icon,
+                                contentDescription = null,
+                                tint = if (selectedTab == index) {
+                                    accent
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                }
+                            )
+                        },
                         label = { Text(stringResource(tab.labelRes)) }
                     )
                 }
             }
         }
-    }
     }
 }

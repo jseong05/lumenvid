@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -34,11 +35,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,30 +48,33 @@ import androidx.compose.ui.unit.dp
 import com.lumenvid.app.R
 import com.lumenvid.domain.model.Profile
 import com.lumenvid.domain.model.ProfileNameValidator
-import com.lumenvid.domain.repository.ProfileRepository
-import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProfilePickerScreen(
-    profileRepository: ProfileRepository,
+    viewModel: ProfilePickerViewModel,
     onProfileActivated: (String) -> Unit
 ) {
-    val scope = rememberCoroutineScope()
-    var profiles by remember { mutableStateOf<List<Profile>>(emptyList()) }
+    val state by viewModel.uiState.collectAsState()
     var editingProfile by remember { mutableStateOf<Profile?>(null) }
     var deletingProfile by remember { mutableStateOf<Profile?>(null) }
     var showCreateDialog by remember { mutableStateOf(false) }
 
-    suspend fun reload() {
-        profiles = profileRepository.getAllProfiles()
-    }
-
-    LaunchedEffect(Unit) { reload() }
-
     Scaffold(
         topBar = {
-            Column(modifier = Modifier.padding(top = 16.dp, start = 16.dp, end = 16.dp)) {
+            Column(
+                // STATUS BAR FIX: this is a CUSTOM topBar, so Material 3 Scaffold
+                // does NOT pad it (unlike TopAppBar, which applies status-bar
+                // insets itself). With enableEdgeToEdge() the window draws behind
+                // the system bars, so without this padding the "lumenvid" title
+                // sat under the clock/icons. statusBarsPadding() pushes the
+                // header below the status bar; innerPadding then keeps the list
+                // clear of it too, on both screens.
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(top = 16.dp, start = 16.dp, end = 16.dp)
+            ) {
                 Text(
                     text = stringResource(R.string.app_name),
                     style = MaterialTheme.typography.displayLarge
@@ -90,54 +93,65 @@ fun ProfilePickerScreen(
         }
     ) { innerPadding ->
         Surface(modifier = Modifier.fillMaxSize()) {
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
-                    .padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                if (profiles.isEmpty()) {
-                    item {
-                        Text(
-                            text = stringResource(R.string.profile_none),
-                            style = MaterialTheme.typography.bodyLarge,
-                            modifier = Modifier.padding(vertical = 24.dp)
-                        )
+            when (val s = state) {
+                ProfilePickerUiState.Loading ->
+                    LoadingState(modifier = Modifier.padding(innerPadding))
+
+                is ProfilePickerUiState.Error ->
+                    ErrorState(
+                        messageRes = s.messageRes,
+                        onRetry = viewModel::load,
+                        modifier = Modifier.padding(innerPadding)
+                    )
+
+                is ProfilePickerUiState.Success -> {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(innerPadding)
+                            .padding(horizontal = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        if (s.profiles.isEmpty()) {
+                            item {
+                                Text(
+                                    text = stringResource(R.string.profile_none),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    modifier = Modifier.padding(vertical = 24.dp)
+                                )
+                            }
+                        }
+                        items(s.profiles, key = { it.id }) { profile ->
+                            ProfileCard(
+                                profile = profile,
+                                onSelect = {
+                                    viewModel.activateProfile(profile.id) {
+                                        onProfileActivated(profile.id)
+                                    }
+                                },
+                                onEdit = { editingProfile = profile },
+                                onDelete = { deletingProfile = profile }
+                            )
+                        }
+                        item { Spacer(modifier = Modifier.height(72.dp)) }
                     }
                 }
-                items(profiles, key = { it.id }) { profile ->
-                    ProfileCard(
-                        profile = profile,
-                        onSelect = {
-                            scope.launch {
-                                // DATA-06: only navigate when activation actually succeeded.
-                                profileRepository.setActiveProfile(profile.id)
-                                    .onSuccess { onProfileActivated(profile.id) }
-                            }
-                        },
-                        onEdit = { editingProfile = profile },
-                        onDelete = { deletingProfile = profile }
-                    )
-                }
-                item { Spacer(modifier = Modifier.height(72.dp)) }
             }
         }
     }
 
     if (showCreateDialog || editingProfile != null) {
+        val existing = (state as? ProfilePickerUiState.Success)?.profiles.orEmpty()
         ProfileEditDialog(
             initial = editingProfile,
             // PROFILE-02: duplicate-name check excludes the profile being edited.
-            existingNames = profiles.filter { it.id != editingProfile?.id }.map { it.name },
+            existingNames = existing.filter { it.id != editingProfile?.id }.map { it.name },
             onDismiss = {
                 showCreateDialog = false
                 editingProfile = null
             },
             onSave = { profile ->
-                scope.launch {
-                    profileRepository.saveProfile(profile)
-                    reload()
+                viewModel.saveProfile(profile) {
                     showCreateDialog = false
                     editingProfile = null
                 }
@@ -152,11 +166,8 @@ fun ProfilePickerScreen(
             text = { Text(stringResource(R.string.delete_profile_message, target.name)) },
             confirmButton = {
                 TextButton(onClick = {
-                    scope.launch {
-                        profileRepository.deleteProfile(target.id)
-                        reload()
-                        deletingProfile = null
-                    }
+                    viewModel.deleteProfile(target.id)
+                    deletingProfile = null
                 }) { Text(stringResource(R.string.delete)) }
             },
             dismissButton = {

@@ -37,4 +37,9 @@
     <string name="phase_status_local">Phase 6 — Local media: planned.</string>
     <string name="phase_status_settings">Phase 7 — Settings: planned.</string>
     <string name="welcome_profile">Welcome, %s</string>
+
+    <string name="retry">Retry</string>
+    <string name="error_generic">Something went wrong. Please try again.</string>
+    <string name="profile_not_found">Profile not found — it may have been deleted.</string>
+    <string name="back_to_profiles">Back to Profiles</string>
 </resources>

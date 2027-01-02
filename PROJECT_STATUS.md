@@ -1,21 +1,19 @@
 # PROJECT_STATUS.md
 
-Status: Phase 3 Part 1 + P0/P2 Batch 1 hardening (data stability + validation, pre-CI)
+Status: Phase 3 Part 2 — Batch 2 architecture (ViewModels/UiState/navigation/theme) + status bar fix, pre-CI
 Updated: 2027-01-02
 Last Model: nvidia/z-ai/glm-5.3-flash
-Goal: Profile system stability: explicit migrations, transactional activation, active-profile SSOT, dialog validation (CI-only builds, no local Gradle on Pi 5)
-Current: Room v2 with explicit MIGRATION_1_2; destructive migration removed; SSOT = Room isActive
+Goal: MVVM architecture for profile screens, resilient navigation, single theme wrapper, status-bar overlap fix (CI-only builds; no local Gradle on Pi 5)
+Current: :app screens run on Hilt ViewModels + StateFlow UiState; :data/:domain/:core untouched since Batch 1
 Completed:
-  - Step 1: override default-value compile error was already fixed in commit 6d1d2c7; interface-side `= ""` default on readPreference also removed (callers pass explicit default)
-  - DATA-01: fallbackToDestructiveMigration removed; explicit MIGRATION_1_2 adds colorKey/iconKey TEXT NOT NULL DEFAULT 'violet'/'person'; exportSchema stays false until Phase 4 (schema JSONs need KSP/CI); dead getDatabase() second-DB-path (bypassed migrations) deleted
-  - DATA-02: ProfileDao.setActiveProfile(id) as @Transaction (clearActive + activate) replaces N+1 read-modify-write loop; @Update removed
-  - DATA-03: SSOT for activeProfileId = Room isActive; DataStore app_global:active_profile_id duplicate removed (was write-only, never read anywhere)
-  - DATA-04: ProfileDao.deleteAndPromoteActive(id): deleting the active profile promotes most recent remaining one, all in one transaction
-  - DATA-05: DataStore clearNamespace is best-effort on delete (any non-cancellation exception caught + Log.w; Room delete stays authoritative; worst case = harmless orphaned keys)
-  - DATA-06: setActiveProfile returns Result<Unit>, fails on unknown profileId; picker navigates only onSuccess
-  - PROFILE-01/02: ProfileNameValidator (trim, non-blank, max 24 chars, case-insensitive unique names; edited profile excluded) + inline isError/supportingText errors in dialog
-  - PROFILE-03: dialog state remember keyed by initial?.id — no stale values across profiles
-  - Security audit: no hardcoded secrets/tokens; .gitignore += .env, .env.*, *.env; manifest clean (allowBackup=false, usesCleartextTraffic=false, only launcher activity exported)
-  - Audit round: DATA-05 catch widened IOException -> Exception (CancellationException rethrown) so cleanup never crashes after the Room delete; no stale refs left (DAO update()/getDatabase()/active_profile_id all gone)
+  - Status bar fix: ProfilePickerScreen custom topBar Column += statusBarsPadding() (M3 Scaffold only auto-insets TopAppBar; custom topBars must pad themselves under enableEdgeToEdge)
+  - ARCH-01/02: ProfilePickerViewModel + HomeViewModel (@HiltViewModel, StateFlow uiState); Composables no longer call ProfileRepository directly; MainActivity injects ThemeController instead of the repo
+  - ARCH-03: sealed ProfilePickerUiState (Loading/Success/Error) + HomeUiState (Loading/Success/ProfileNotFound/Error); Loading only when no data yet (no list flicker on background reload)
+  - ARCH-04: every repo call wrapped in VMs; CancellationException always rethrown; failures map to user-facing Error state, dark-mode toggle reverts optimistically on persist failure (never crash, never silent)
+  - ARCH-05: home/{profileId} delivered via SavedStateHandle; blank/missing/deleted id -> ProfileNotFound UI + "Back to Profiles" (pops the dead home entry); restored tab index coerced into range
+  - ARCH-06: ThemeController (@Singleton, StateFlow<Boolean>) — exactly one LumenvidTheme in MainActivity; nested Home wrapper removed; theme synced from profile dark_mode on activation + load (no double-wrap flash)
+  - UI-01: Home selected tab lives in SavedStateHandle StateFlow (survives rotation AND process death)
+  - UI-03: shared LoadingState (CircularProgressIndicator); UI-04: ProfileNotFoundState with back button; ErrorState with retry (StateViews.kt)
+  - Deps: none added (hilt-navigation-compose was already wired in toml + :app)
 Blockers: none (CI verification pending on next GitHub Actions run)
-Next: Commit + push, CI verify, device test (delete active profile -> promotion, duplicate-name error, activation failure path)
+Next: Commit + push, CI verify Batch 2, device test: picker status bar, tab restore across rotation/process death, dark-mode revert, delete-active promotion, stale home route -> ProfileNotFound
