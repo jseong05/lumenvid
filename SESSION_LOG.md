@@ -176,3 +176,6 @@
 - build.yml prune step rewritten as single-line python (multi-line heredoc broke YAML); workflows YAML-validated.
 - All touched files brace/paren balanced; R.string cross-check clean; verticalScroll remnants removed (panes now LazyColumn-based).
 - Ship: commit+push -> CI -> install latest dated APK on SM-F741N -> dumpsys WAKE_LOCK verify.
+
+## 2027-01-03 (CI red fix) — GLM 5.3 Flash (nvidia/z-ai/glm-5.3-flash)
+- eaa59bf CI failed at Build Debug APK: LocalPlayerScreen used remember/mutableStateOf/setValue without imports (file previously had no local Compose state). Imports added; pushed again.
