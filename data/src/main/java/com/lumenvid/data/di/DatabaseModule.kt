@@ -17,11 +17,14 @@ object DatabaseModule {
     @Singleton
     @Provides
     fun provideDatabase(@ApplicationContext context: Context): LumenvidDatabase {
+        // DATA-01: destructive migration removed; user data survives schema changes.
         return androidx.room.Room.databaseBuilder(
             context.applicationContext,
             LumenvidDatabase::class.java,
             "lumenvid_database"
-        ).fallbackToDestructiveMigration().build()
+        )
+            .addMigrations(LumenvidDatabase.MIGRATION_1_2)
+            .build()
     }
 
     @Singleton

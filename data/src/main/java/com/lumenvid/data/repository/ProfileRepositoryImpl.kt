@@ -1,19 +1,18 @@
 package com.lumenvid.data.repository
 
-import android.content.Context
+import android.util.Log
 import com.lumenvid.data.db.ProfileDao
 import com.lumenvid.data.db.ProfileEntity
 import com.lumenvid.data.datastore.ProfileDataStore
 import com.lumenvid.domain.model.Profile
 import com.lumenvid.domain.repository.ProfileRepository
-import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlin.coroutines.cancellation.CancellationException
 import javax.inject.Inject
 import javax.inject.Singleton
 
 @Singleton
 class ProfileRepositoryImpl @Inject constructor(
     private val profileDao: ProfileDao,
-    @ApplicationContext private val context: Context,
     private val profileDataStore: ProfileDataStore
 ) : ProfileRepository {
 
@@ -29,15 +28,44 @@ class ProfileRepositoryImpl @Inject constructor(
         profileDao.insert(profile.toEntity())
     }
 
-    override suspend fun setActiveProfile(id: String) {
-        profileDao.getAll().forEach { profileDao.update(it.copy(isActive = false)) }
-        profileDao.getById(id)?.let { profileDao.update(it.copy(isActive = true)) }
-        profileDataStore.saveString(ACTIVE_KEY_SCOPE, "active_profile_id", id)
+    /**
+     * DATA-03: Room `isActive` is the single source of truth for the active profile;
+     * the redundant DataStore `app_global:active_profile_id` duplicate was removed
+     * (it was write-only, never read). Consistency is guaranteed by the @Transaction
+     * in ProfileDao, not by cross-store syncing.
+     * DATA-06: activating an unknown profile fails explicitly instead of silently
+     * deactivating everything and activating nothing.
+     */
+    override suspend fun setActiveProfile(id: String): Result<Unit> {
+        if (profileDao.getById(id) == null) {
+            return Result.failure(
+                IllegalArgumentException("Cannot activate profile $id: does not exist")
+            )
+        }
+        profileDao.setActiveProfile(id)
+        return Result.success(Unit)
     }
 
+    /**
+     * DATA-04: deleting the active profile promotes the most recent remaining one
+     * (inside a Room transaction in ProfileDao).
+     * DATA-05: DataStore cleanup is best-effort. On failure we log and continue so the
+     * authoritative Room delete is neither rolled back nor crashes the app; the worst
+     * case is orphaned DataStore keys that can never be read again because the
+     * profile row is gone.
+     */
     override suspend fun deleteProfile(id: String) {
-        profileDao.delete(id)
-        profileDataStore.clearNamespace(id)
+        profileDao.deleteAndPromoteActive(id)
+        try {
+            profileDataStore.clearNamespace(id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // DATA-05: cleanup must never crash the app after the authoritative Room
+            // delete succeeded; best-effort only. DataStore's edit{} is atomic, so a
+            // failure here cannot leave the preferences file half-written (corrupt).
+            Log.w(TAG, "Failed to clear preferences for deleted profile $id", e)
+        }
     }
 
     override suspend fun getAllProfiles(): List<Profile> {
@@ -53,7 +81,7 @@ class ProfileRepositoryImpl @Inject constructor(
     }
 
     private companion object {
-        const val ACTIVE_KEY_SCOPE = "app_global"
+        const val TAG = "ProfileRepositoryImpl"
     }
 }
 

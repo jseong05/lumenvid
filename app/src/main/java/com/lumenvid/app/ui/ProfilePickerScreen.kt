@@ -47,6 +47,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.lumenvid.app.R
 import com.lumenvid.domain.model.Profile
+import com.lumenvid.domain.model.ProfileNameValidator
 import com.lumenvid.domain.repository.ProfileRepository
 import kotlinx.coroutines.launch
 
@@ -110,8 +111,9 @@ fun ProfilePickerScreen(
                         profile = profile,
                         onSelect = {
                             scope.launch {
+                                // DATA-06: only navigate when activation actually succeeded.
                                 profileRepository.setActiveProfile(profile.id)
-                                onProfileActivated(profile.id)
+                                    .onSuccess { onProfileActivated(profile.id) }
                             }
                         },
                         onEdit = { editingProfile = profile },
@@ -126,6 +128,8 @@ fun ProfilePickerScreen(
     if (showCreateDialog || editingProfile != null) {
         ProfileEditDialog(
             initial = editingProfile,
+            // PROFILE-02: duplicate-name check excludes the profile being edited.
+            existingNames = profiles.filter { it.id != editingProfile?.id }.map { it.name },
             onDismiss = {
                 showCreateDialog = false
                 editingProfile = null
@@ -227,12 +231,36 @@ private fun ProfileCard(
 @Composable
 private fun ProfileEditDialog(
     initial: Profile?,
+    existingNames: List<String>,
     onDismiss: () -> Unit,
     onSave: (Profile) -> Unit
 ) {
-    var name by remember { mutableStateOf(initial?.name.orEmpty()) }
-    var colorKey by remember { mutableStateOf(initial?.colorKey ?: "violet") }
-    var iconKey by remember { mutableStateOf(initial?.iconKey ?: "person") }
+    // PROFILE-03: key dialog state by the edited profile's id so opening the dialog
+    // for a different profile can never show stale values from a previous one.
+    var name by remember(initial?.id) { mutableStateOf(initial?.name.orEmpty()) }
+    var colorKey by remember(initial?.id) { mutableStateOf(initial?.colorKey ?: "violet") }
+    var iconKey by remember(initial?.id) { mutableStateOf(initial?.iconKey ?: "person") }
+    var submitted by remember(initial?.id) { mutableStateOf(false) }
+
+    // PROFILE-01/02: inline validation; errors surface after a Save attempt (or once
+    // submitted, live as the user keeps typing).
+    val validationError = ProfileNameValidator.validate(name, existingNames)
+    val errorMessage = if (submitted) {
+        when (validationError) {
+            ProfileNameValidator.Error.BLANK ->
+                stringResource(R.string.profile_name_error_blank)
+            ProfileNameValidator.Error.TOO_LONG ->
+                stringResource(
+                    R.string.profile_name_error_too_long,
+                    ProfileNameValidator.MAX_LENGTH
+                )
+            ProfileNameValidator.Error.DUPLICATE ->
+                stringResource(R.string.profile_name_error_duplicate)
+            null -> null
+        }
+    } else {
+        null
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -252,6 +280,12 @@ private fun ProfileEditDialog(
                     onValueChange = { name = it },
                     label = { Text(stringResource(R.string.profile_name)) },
                     singleLine = true,
+                    isError = errorMessage != null,
+                    supportingText = if (errorMessage != null) {
+                        { Text(errorMessage) }
+                    } else {
+                        null
+                    },
                     modifier = Modifier.fillMaxWidth()
                 )
                 Text(
@@ -303,8 +337,9 @@ private fun ProfileEditDialog(
         confirmButton = {
             TextButton(
                 onClick = {
+                    submitted = true
                     val trimmed = name.trim()
-                    if (trimmed.isNotEmpty()) {
+                    if (ProfileNameValidator.validate(trimmed, existingNames) == null) {
                         onSave(
                             (initial ?: Profile(name = trimmed)).copy(
                                 name = trimmed,

@@ -1,25 +1,21 @@
 # PROJECT_STATUS.md
 
-Status: Phase 3 Part 1 implemented (Profile picker + Home + per-profile persistence, Room v2); Phase 2 verified on device
+Status: Phase 3 Part 1 + P0/P2 Batch 1 hardening (data stability + validation, pre-CI)
 Updated: 2027-01-02
 Last Model: nvidia/z-ai/glm-5.3-flash
-Goal: Phase 2 project foundation and first Debug APK build verification (CI only; no local build on Pi 5)
-Current: 4-module structure (:app, :core, :domain, :data), Gradle version catalog, CI workflow configured
+Goal: Profile system stability: explicit migrations, transactional activation, active-profile SSOT, dialog validation (CI-only builds, no local Gradle on Pi 5)
+Current: Room v2 with explicit MIGRATION_1_2; destructive migration removed; SSOT = Room isActive
 Completed:
-  - gradle/libs.versions.toml (AGP 8.5.0, Gradle 8.9, JDK 17, Kotlin 2.0.20, KSP, Compose BOM, Hilt, Room, DataStore, Nav Compose); REMOVED androidx-compose-material3-window-size-class (reserved alias 'class')
-  - settings.gradle.kts + root build.gradle.kts (no wrapper jars)
-  - .github/workflows/build.yml (setup-gradle@v4, check settings.gradle.kts, gradle assembleDebug --stacktrace)
-  - :domain pure Kotlin (Profile model, ProfileRepository interface)
-  - :data Room + Preferences DataStore namespaced ${profileId}:${key} + Hilt DI
-  - :core Material 3 Light/Dark LumenvidTheme
-  - :app Hilt app, MainActivity, NavHost, MainScreen with theme toggle + Room profile state
-  - minSdk 26, compileSdk/targetSdk 35
-  - CI fix round: Color.kt material3.Color->ui.graphics.Color + internal schemes; Room exportSchema=false; ProfileDataStore missing preferencesDataStore delegate + broken readString; manifest package attr removed; @mipmap refs -> drawable/ic_launcher (new vector)
-Blockers: none (CI cannot be verified locally on Pi 5; will confirm on next GitHub Actions run)
-  - CI fix round 4: MainScreen.kt (LocalContext platform pkg, R import, rememberCoroutineScope/fillMaxSize/LaunchedEffect, removed invalid android.R.string.unknown); AppNavHost navigation pkg -> androidx.navigation.compose; app deps += compose-ui + material3 (not transitive from :core)
-Blockers: none
-  - CI fix round 5: AppNavHost += fillMaxSize import; MainScreen += rememberCoroutineScope import; profileText smart-cast fix via local val currentProfile capture
-Blockers: none
-  - Phase 3 Part 1: Profile model/Room v2 += colorKey/iconKey (destructive migration), repo += save/readPreference + clearNamespace on delete, active_profile_id in DataStore; app: ProfilePickerScreen (cards/create-edit dialog/delete confirm), HomeScreen (5-tab bottom nav, per-profile dark_mode, switch profile), AppNavHost routes profiles + home/{profileId}, MainActivity enableEdgeToEdge; MainScreen.kt deleted; status bar overlap fixed via Scaffold innerPadding
-Blockers: none
-Next: Commit + push, CI verify Phase 3, then device test profile flows
+  - Step 1: override default-value compile error was already fixed in commit 6d1d2c7; interface-side `= ""` default on readPreference also removed (callers pass explicit default)
+  - DATA-01: fallbackToDestructiveMigration removed; explicit MIGRATION_1_2 adds colorKey/iconKey TEXT NOT NULL DEFAULT 'violet'/'person'; exportSchema stays false until Phase 4 (schema JSONs need KSP/CI); dead getDatabase() second-DB-path (bypassed migrations) deleted
+  - DATA-02: ProfileDao.setActiveProfile(id) as @Transaction (clearActive + activate) replaces N+1 read-modify-write loop; @Update removed
+  - DATA-03: SSOT for activeProfileId = Room isActive; DataStore app_global:active_profile_id duplicate removed (was write-only, never read anywhere)
+  - DATA-04: ProfileDao.deleteAndPromoteActive(id): deleting the active profile promotes most recent remaining one, all in one transaction
+  - DATA-05: DataStore clearNamespace is best-effort on delete (any non-cancellation exception caught + Log.w; Room delete stays authoritative; worst case = harmless orphaned keys)
+  - DATA-06: setActiveProfile returns Result<Unit>, fails on unknown profileId; picker navigates only onSuccess
+  - PROFILE-01/02: ProfileNameValidator (trim, non-blank, max 24 chars, case-insensitive unique names; edited profile excluded) + inline isError/supportingText errors in dialog
+  - PROFILE-03: dialog state remember keyed by initial?.id — no stale values across profiles
+  - Security audit: no hardcoded secrets/tokens; .gitignore += .env, .env.*, *.env; manifest clean (allowBackup=false, usesCleartextTraffic=false, only launcher activity exported)
+  - Audit round: DATA-05 catch widened IOException -> Exception (CancellationException rethrown) so cleanup never crashes after the Room delete; no stale refs left (DAO update()/getDatabase()/active_profile_id all gone)
+Blockers: none (CI verification pending on next GitHub Actions run)
+Next: Commit + push, CI verify, device test (delete active profile -> promotion, duplicate-name error, activation failure path)

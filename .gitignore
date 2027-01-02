@@ -31,5 +31,10 @@ render.experimental.xml
 # Google Services (e.g. APIs or Firebase)
 google-services.json
 
+# Environment files / secrets
+.env
+.env.*
+*.env
+
 # Android Profiling
 *.hprof

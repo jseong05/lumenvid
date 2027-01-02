@@ -10,6 +10,9 @@
     <string name="create_profile">Create Profile</string>
     <string name="edit_profile">Edit Profile</string>
     <string name="profile_name">Profile name</string>
+    <string name="profile_name_error_blank">Name can\'t be empty</string>
+    <string name="profile_name_error_too_long">Use %1$d characters or fewer</string>
+    <string name="profile_name_error_duplicate">A profile with this name already exists</string>
     <string name="color_label">Color</string>
     <string name="icon_label">Icon</string>
     <string name="save">Save</string>

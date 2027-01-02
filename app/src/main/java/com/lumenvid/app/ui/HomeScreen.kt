@@ -71,7 +71,7 @@ fun HomeScreen(
 
     LaunchedEffect(profileId) {
         profile = profileRepository.getProfile(profileId)
-        isDark = profileRepository.readPreference(profileId, "dark_mode") == "true"
+        isDark = profileRepository.readPreference(profileId, "dark_mode", "") == "true"
     }
 
     val accent = ProfileUiPresets.colorFor(profile?.colorKey ?: "violet")
