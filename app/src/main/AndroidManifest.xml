@@ -40,7 +40,15 @@
         <service
             android:name=".player.LocalMediaService"
             android:exported="false"
-            android:foregroundServiceType="mediaPlayback" />
+            android:foregroundServiceType="mediaPlayback">
+            <!-- REQUIRED by Media3 SessionToken(ComponentName): without this
+                 action the SessionToken resolution fails with
+                 "Manifest doesn't declare MediaSessionService" and local
+                 playback/queue/mini-bar can never bind (device-confirmed). -->
+            <intent-filter>
+                <action android:name="androidx.media3.session.MediaSessionService" />
+            </intent-filter>
+        </service>
 
     </application>
 
