@@ -23,7 +23,7 @@ object DatabaseModule {
             LumenvidDatabase::class.java,
             "lumenvid_database"
         )
-            .addMigrations(LumenvidDatabase.MIGRATION_1_2)
+            .addMigrations(LumenvidDatabase.MIGRATION_1_2, LumenvidDatabase.MIGRATION_2_3)
             .build()
     }
 

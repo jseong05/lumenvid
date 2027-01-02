@@ -51,6 +51,7 @@ dependencies {
     implementation(libs.androidx.hilt.navigation.compose)
     implementation(libs.com.google.dagger.hilt.android)
     implementation(libs.androidx.core.ktx)
+    implementation(libs.coil.compose)
 
     implementation(project(":core"))
     implementation(project(":domain"))

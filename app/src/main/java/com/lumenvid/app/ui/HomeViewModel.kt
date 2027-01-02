@@ -10,6 +10,8 @@ import com.lumenvid.app.R
 import com.lumenvid.app.backup.BackupFileStore
 import com.lumenvid.domain.model.Profile
 import com.lumenvid.domain.repository.PinVerifyResult
+import com.lumenvid.domain.repository.ProfileContentRepository
+import com.lumenvid.domain.repository.YouTubeApiKeyProvider
 import com.lumenvid.domain.repository.ProfileBackupRepository
 import com.lumenvid.domain.repository.ProfileLockRepository
 import com.lumenvid.domain.repository.ProfileRepository
@@ -47,6 +49,8 @@ class HomeViewModel @Inject constructor(
     private val lockRepository: ProfileLockRepository,
     private val backupRepository: ProfileBackupRepository,
     private val backupFileStore: BackupFileStore,
+    private val contentRepository: ProfileContentRepository,
+    private val youTubeApiKeyProvider: YouTubeApiKeyProvider,
     private val themeController: ThemeController
 ) : ViewModel() {
 
@@ -99,6 +103,111 @@ class HomeViewModel @Inject constructor(
 
     fun clearActionMessage() {
         _actionMessage.value = null
+    }
+
+    // ---- Phase 4: YouTube API key (per-device, never logged/exported) ----
+
+    /** null = not loaded yet, true = key stored, false = no key. */
+    private val _apiKeyPresent = MutableStateFlow<Boolean?>(null)
+    val apiKeyPresent: StateFlow<Boolean?> = _apiKeyPresent.asStateFlow()
+
+    fun loadApiKeyState() {
+        viewModelScope.launch {
+            _apiKeyPresent.value = try {
+                youTubeApiKeyProvider.getApiKey().isNotBlank()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "loadApiKeyState failed", e)
+                false
+            }
+        }
+    }
+
+    fun saveApiKey(key: String) {
+        val trimmed = key.trim()
+        viewModelScope.launch {
+            try {
+                if (trimmed.isEmpty()) {
+                    youTubeApiKeyProvider.clearApiKey()
+                    _actionMessage.value = UiMessage(R.string.api_key_cleared)
+                } else {
+                    youTubeApiKeyProvider.saveApiKey(trimmed)
+                    _actionMessage.value = UiMessage(R.string.api_key_saved)
+                }
+                _apiKeyPresent.value = trimmed.isNotEmpty()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "saveApiKey failed", e)
+                _actionMessage.value = UiMessage(R.string.error_generic)
+            }
+        }
+    }
+
+    fun clearApiKey() {
+        viewModelScope.launch {
+            try {
+                youTubeApiKeyProvider.clearApiKey()
+                _apiKeyPresent.value = false
+                _actionMessage.value = UiMessage(R.string.api_key_cleared)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "clearApiKey failed", e)
+                _actionMessage.value = UiMessage(R.string.error_generic)
+            }
+        }
+    }
+
+    // ---- Phase 4: study preferences (per-profile) ----
+
+    private val _recommendationsEnabled = MutableStateFlow(false)
+    val recommendationsEnabled: StateFlow<Boolean> = _recommendationsEnabled.asStateFlow()
+
+    private val _shortsFilterEnabled = MutableStateFlow(false)
+    val shortsFilterEnabled: StateFlow<Boolean> = _shortsFilterEnabled.asStateFlow()
+
+    fun loadStudyPreferences() {
+        viewModelScope.launch {
+            try {
+                _recommendationsEnabled.value =
+                    contentRepository.isRecommendationsEnabled(profileId)
+                _shortsFilterEnabled.value = contentRepository.isShortsFilterEnabled(profileId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "loadStudyPreferences failed", e)
+            }
+        }
+    }
+
+    fun setRecommendationsEnabled(enabled: Boolean) {
+        _recommendationsEnabled.value = enabled
+        viewModelScope.launch {
+            try {
+                contentRepository.setRecommendationsEnabled(profileId, enabled)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "setRecommendationsEnabled failed", e)
+                _actionMessage.value = UiMessage(R.string.error_generic)
+            }
+        }
+    }
+
+    fun setShortsFilterEnabled(enabled: Boolean) {
+        _shortsFilterEnabled.value = enabled
+        viewModelScope.launch {
+            try {
+                contentRepository.setShortsFilterEnabled(profileId, enabled)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "setShortsFilterEnabled failed", e)
+                _actionMessage.value = UiMessage(R.string.error_generic)
+            }
+        }
     }
 
     // ---- PROFILE-04: PIN management (Settings tab) ----

@@ -15,6 +15,7 @@ hiltNavigationCompose = "1.1.0"
 junit = "4.13.2"
 kotlinxCoroutinesTest = "1.9.0"
 kotlinxSerializationJson = "1.7.3"
+coil = "2.6.0"
 
 [libraries]
 # AndroidX Compose
@@ -49,6 +50,9 @@ kotlinx-coroutines-test = { group = "org.jetbrains.kotlinx", name = "kotlinx-cor
 
 # Backup JSON (Phase 3 Part 2)
 kotlinx-serialization-json = { group = "org.jetbrains.kotlinx", name = "kotlinx-serialization-json", version.ref = "kotlinxSerializationJson" }
+
+# Thumbnails (Phase 4)
+coil-compose = { group = "io.coil-kt", name = "coil-compose", version.ref = "coil" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

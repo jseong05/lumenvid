@@ -79,4 +79,60 @@
     <string name="backup_note">PIN codes are never included in backups.</string>
     <string name="delete_export_first">Export backup before deleting</string>
     <string name="backup_file_name">lumenvid-profile-%s.json</string>
+
+    <!-- Phase 4: YouTube search -->
+    <string name="search_hint">Search YouTube</string>
+    <string name="search">Search</string>
+    <string name="search_prompt">Search YouTube to start building your study library.</string>
+    <string name="search_no_results">No videos found.</string>
+    <string name="load_more">Load more</string>
+    <string name="shorts_filter_off">Hide Shorts: off</string>
+    <string name="shorts_filter_on">Hide Shorts: on (heuristic)</string>
+    <string name="error_quota">YouTube quota exceeded — try again later.</string>
+    <string name="error_network">Network error — check your connection.</string>
+    <string name="toggle_favorite">Toggle favorite</string>
+    <string name="save_to_playlist">Save to playlist</string>
+    <string name="saved_to_playlist">Saved to \"%s\"</string>
+    <string name="no_playlists_yet">No playlists yet — create one below.</string>
+    <string name="new_playlist_name">New playlist name</string>
+    <string name="create">Create</string>
+    <string name="subscribe">Subscribe</string>
+    <string name="subscribed">Subscribed</string>
+    <string name="missing_api_key_title">YouTube API key missing</string>
+    <string name="missing_api_key_body">Add your own YouTube Data API v3 key in Settings to search.</string>
+    <string name="missing_api_key_howto">Settings tab → YouTube API key. The key stays on this device and is never included in backups.</string>
+
+    <!-- Phase 4: Library sections -->
+    <string name="section_favorites">Favorites</string>
+    <string name="section_playlists">Playlists</string>
+    <string name="section_subscriptions">Subscriptions</string>
+    <string name="section_history">History</string>
+    <string name="empty_favorites">No favorites yet — tap the heart on a search result.</string>
+    <string name="empty_playlists">No playlists yet — create one.</string>
+    <string name="empty_subscriptions">No subscriptions yet — subscribe from search results.</string>
+    <string name="empty_history">Nothing watched yet.</string>
+    <string name="empty_playlist_items">This playlist is empty.</string>
+    <string name="playlist_created">Playlist created</string>
+    <string name="rename_playlist">Rename playlist</string>
+    <string name="delete_playlist_title">Delete playlist?</string>
+    <string name="delete_playlist_message">"%s" and its videos will be removed. This cannot be undone.</string>
+    <string name="remove">Remove</string>
+    <string name="rename">Rename</string>
+    <string name="back">Back</string>
+    <string name="clear_history">Clear history</string>
+
+    <!-- Phase 4: Settings (API key + study filters) -->
+    <string name="api_key_section_title">YouTube API key</string>
+    <string name="api_key_present">Key stored on this device</string>
+    <string name="api_key_missing">No key set — search is disabled</string>
+    <string name="api_key_input_label">Paste YouTube Data API v3 key</string>
+    <string name="api_key_save">Save</string>
+    <string name="api_key_clear">Clear</string>
+    <string name="api_key_saved">API key saved</string>
+    <string name="api_key_cleared">API key cleared</string>
+    <string name="study_filters_section_title">Study filters</string>
+    <string name="study_recommendations_toggle">Recommendations feed</string>
+    <string name="study_recommendations_hint">Off (default) = only your searches and saved items.</string>
+    <string name="study_shorts_filter_toggle">Hide Shorts (heuristic)</string>
+    <string name="study_shorts_filter_hint">Filters #shorts-tagged or ≤ 60 s videos from results.</string>
 </resources>
