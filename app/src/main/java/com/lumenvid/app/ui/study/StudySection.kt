@@ -99,7 +99,7 @@ fun StudySection(
                             StudyTimer.PRESET_BREAK_5
                         )
                     },
-                    label = { Text("25/5") }
+                    label = { Text(stringResource(R.string.timer_preset_25_5)) }
                 )
                 AssistChip(
                     onClick = {
@@ -108,7 +108,7 @@ fun StudySection(
                             StudyTimer.PRESET_BREAK_10
                         )
                     },
-                    label = { Text("50/10") }
+                    label = { Text(stringResource(R.string.timer_preset_50_10)) }
                 )
             }
             Row(

@@ -18,13 +18,33 @@ android {
         versionName = "1.0.0"
     }
 
+    // Phase 8: release signing comes ONLY from environment variables (CI),
+    // never hardcoded. Without them the release build stays unsigned.
+    signingConfigs {
+        create("release") {
+            val ksPath: String? = System.getenv("KEYSTORE_PATH")
+            if (!ksPath.isNullOrBlank()) {
+                storeFile = file(ksPath)
+                storePassword = System.getenv("KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("KEY_ALIAS")
+                keyPassword = System.getenv("KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // Phase 8: R8 code+resource shrinking for release; debug stays
+            // unminified for fast iteration.
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            if (!System.getenv("KEYSTORE_PATH").isNullOrBlank()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
 

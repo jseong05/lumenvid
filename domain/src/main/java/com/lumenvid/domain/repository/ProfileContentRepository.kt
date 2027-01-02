@@ -1,6 +1,7 @@
 package com.lumenvid.domain.repository
 
 import com.lumenvid.domain.model.FavoriteVideo
+import com.lumenvid.domain.model.LocalQueueSnapshot
 import com.lumenvid.domain.model.Playlist
 import com.lumenvid.domain.model.PlaylistItemVideo
 import com.lumenvid.domain.model.ProfileMode
@@ -90,4 +91,12 @@ interface ProfileContentRepository {
 
     suspend fun getProfileMode(profileId: String): ProfileMode
     suspend fun setProfileMode(profileId: String, mode: ProfileMode)
+
+    // ---- Local queue persistence (Phase 8, per-profile DataStore JSON) ----
+
+    /** Persisted queue snapshot; empty snapshot when nothing stored / malformed. */
+    suspend fun getLocalQueueState(profileId: String): LocalQueueSnapshot
+
+    /** Saves the queue (capped safely, most recent 50 tracks) + active index. */
+    suspend fun saveLocalQueueState(profileId: String, snapshot: LocalQueueSnapshot)
 }

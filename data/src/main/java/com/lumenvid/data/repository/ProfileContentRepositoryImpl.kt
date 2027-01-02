@@ -1,5 +1,6 @@
 package com.lumenvid.data.repository
 
+import com.lumenvid.data.datastore.LocalQueueSnapshotCodec
 import com.lumenvid.data.datastore.ProfileDataStore
 import com.lumenvid.data.db.FavoriteVideoDao
 import com.lumenvid.data.db.FavoriteVideoEntity
@@ -13,6 +14,7 @@ import com.lumenvid.data.db.SubscribedChannelEntity
 import com.lumenvid.data.db.WatchHistoryDao
 import com.lumenvid.data.db.WatchHistoryEntity
 import com.lumenvid.domain.model.FavoriteVideo
+import com.lumenvid.domain.model.LocalQueueSnapshot
 import com.lumenvid.domain.model.Playlist
 import com.lumenvid.domain.model.PlaylistItemVideo
 import com.lumenvid.domain.model.ProfileMode
@@ -288,6 +290,21 @@ class ProfileContentRepositoryImpl @Inject constructor(
         profileDataStore.saveString(profileId, KEY_PROFILE_MODE, mode.name)
     }
 
+    // ---- Local queue persistence (Phase 8, per-profile DataStore JSON) ----
+
+    override suspend fun getLocalQueueState(profileId: String): LocalQueueSnapshot =
+        LocalQueueSnapshotCodec.decode(
+            profileDataStore.readString(profileId, KEY_LOCAL_QUEUE, "")
+        ) ?: LocalQueueSnapshot()
+
+    override suspend fun saveLocalQueueState(profileId: String, snapshot: LocalQueueSnapshot) {
+        profileDataStore.saveString(
+            profileId,
+            KEY_LOCAL_QUEUE,
+            LocalQueueSnapshotCodec.encode(snapshot)
+        )
+    }
+
     private companion object {
         const val KEY_RECOMMENDATIONS = "study_recommendations_enabled"
         const val KEY_SHORTS_FILTER = "study_shorts_filter_enabled"
@@ -295,6 +312,7 @@ class ProfileContentRepositoryImpl @Inject constructor(
         const val KEY_WATCH_DAY = "study_watch_day"
         const val KEY_WATCH_SECONDS = "study_watch_seconds"
         const val KEY_PROFILE_MODE = "profile_mode"
+        const val KEY_LOCAL_QUEUE = "local_queue_json_v1"
         const val DEFAULT_OFF = "false"
         const val DEFAULT_LIMIT = "0"
     }

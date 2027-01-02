@@ -48,6 +48,8 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.lumenvid.app.R
 import com.lumenvid.app.ui.library.LibraryTab
+import com.lumenvid.app.ui.player.MiniNowPlayingBar
+import com.lumenvid.app.ui.player.MiniNowPlayingViewModel
 import com.lumenvid.app.ui.search.SearchTab
 import com.lumenvid.app.ui.settings.SettingsTab
 import com.lumenvid.app.ui.study.StudySection
@@ -118,6 +120,9 @@ private fun HomeScreenContent(
 ) {
     val accent = ProfileUiPresets.colorFor(profile.colorKey)
     val tab = selectedTab.coerceIn(homeTabs.indices)
+    // Phase 8: mini Now-Playing bar state (app-scoped session monitor).
+    val miniViewModel: MiniNowPlayingViewModel = hiltViewModel()
+    val miniState by miniViewModel.state.collectAsState()
     // ARCH-06: no LumenvidTheme wrapper here — the global theme is applied once in
     // MainActivity from ThemeController.
     Scaffold(
@@ -199,6 +204,17 @@ private fun HomeScreenContent(
                     }
                 }
                 Box(modifier = Modifier.weight(1f), content = tabContent)
+                // Phase 8: mini Now-Playing bar in the tablet layout too.
+                miniState?.let { mini ->
+                    MiniNowPlayingBar(
+                        title = mini.title,
+                        artist = mini.artist,
+                        isPlaying = mini.isPlaying,
+                        onPlayPause = miniViewModel::playPause,
+                        onNext = miniViewModel::next,
+                        onOpen = onOpenLocalPlayer
+                    )
+                }
             }
         } else {
             Column(
@@ -207,6 +223,16 @@ private fun HomeScreenContent(
                     .padding(innerPadding)
             ) {
                 Box(modifier = Modifier.weight(1f), content = tabContent)
+                miniState?.let { mini ->
+                    MiniNowPlayingBar(
+                        title = mini.title,
+                        artist = mini.artist,
+                        isPlaying = mini.isPlaying,
+                        onPlayPause = miniViewModel::playPause,
+                        onNext = miniViewModel::next,
+                        onOpen = onOpenLocalPlayer
+                    )
+                }
                 NavigationBar {
                     homeTabs.forEachIndexed { index, tabItem ->
                         NavigationBarItem(

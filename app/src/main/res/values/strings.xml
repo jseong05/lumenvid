@@ -179,6 +179,8 @@
     <string name="timer_focus_minutes">Focus min</string>
     <string name="timer_break_minutes">Break min</string>
     <string name="timer_apply">Apply</string>
+    <string name="timer_preset_25_5">25/5</string>
+    <string name="timer_preset_50_10">50/10</string>
     <string name="timer_completed">Focus sessions completed: %1$d</string>
 
     <!-- Phase 6: daily watch limit (gentle, per-profile) -->

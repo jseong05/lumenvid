@@ -20,6 +20,8 @@ import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 import com.lumenvid.app.R
 import com.lumenvid.app.player.LocalMediaService
+import com.lumenvid.domain.model.LocalQueueSnapshot
+import com.lumenvid.domain.model.LocalQueueTrack
 import com.lumenvid.domain.model.MediaKeys
 import com.lumenvid.domain.model.StudyMemo
 import com.lumenvid.domain.playback.AbLoopState
@@ -120,7 +122,11 @@ class LocalPlayerViewModel @Inject constructor(
     private val pendingUris = Collections.synchronizedList(mutableListOf<Uri>())
     private var playingTicks = 0
 
+    /** Phase 8: true once the persisted queue snapshot has been loaded. */
+    private var queueRestored = false
+
     init {
+        restorePersistedQueue()
         connect()
         refreshDailyLimit()
         // Tick: position updates + A-B loop enforcement + usage tracking.
@@ -173,8 +179,10 @@ class LocalPlayerViewModel @Inject constructor(
 
                         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                             _uiState.value = _uiState.value.copy(hasMedia = mediaItem != null)
-                            // Auto-advance / manual switch: refresh the active card.
+                            // Auto-advance / manual switch: refresh the active card
+                            // and persist the new active index.
                             onActiveTrackChanged()
+                            persistQueue()
                         }
 
                         override fun onPlayerError(error: PlaybackException) {
@@ -194,6 +202,8 @@ class LocalPlayerViewModel @Inject constructor(
                         copy
                     }
                     if (queued.isNotEmpty()) onUrisPicked(queued)
+                    // Phase 8: rehydrate the persisted queue into the player.
+                    rebuildPlaylistFromPersisted()
                 } catch (e: Exception) {
                     Log.w(TAG, "MediaController connection failed", e)
                 }
@@ -257,6 +267,7 @@ class LocalPlayerViewModel @Inject constructor(
             hasMedia = true,
             playbackErrorRes = null
         )
+        persistQueue()
         uris.forEach { extractMediaMetadata(it) }
         onActiveTrackChanged()
     }
@@ -296,6 +307,130 @@ class LocalPlayerViewModel @Inject constructor(
         val tracks = _queueTracks.value.toMutableList()
         if (index < tracks.size) tracks.removeAt(index)
         _queueTracks.value = tracks
+        persistQueue()
+    }
+
+    // ---- Phase 8: queue persistence (per-profile DataStore, JSON) ----
+
+    /** Loads the persisted snapshot into the UI lists; the player playlist is
+     *  rebuilt once the MediaController connects. */
+    private fun restorePersistedQueue() {
+        viewModelScope.launch {
+            try {
+                val snapshot = contentRepository.getLocalQueueState(profileId)
+                if (snapshot.tracks.isNotEmpty()) {
+                    _queueTracks.value = snapshot.tracks.map {
+                        QueueTrack(it.uri, it.title, it.artist, it.durationMs, it.isVideo)
+                    }
+                    _queueState.value = LocalQueueState(
+                        uris = snapshot.tracks.map { it.uri },
+                        activeIndex = snapshot.activeIndex
+                    )
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to restore persisted queue", e)
+            } finally {
+                queueRestored = true
+            }
+        }
+    }
+
+    /**
+     * Rehydrates the persisted queue into the freshly connected player.
+     * Revoked/unavailable SAF URIs are skipped gracefully (never crash); the
+     * restored queue starts PAUSED — the user resumes with play.
+     */
+    private fun rebuildPlaylistFromPersisted() {
+        val player = controller ?: return
+        if (_queueTracks.value.isEmpty()) return
+        if (player.mediaItemCount > 0) {
+            // The service session is still live (navigated away and back):
+            // adopt the player's playlist as the source of truth.
+            syncQueueFromPlayer(player)
+            return
+        }
+        val survivingItems = mutableListOf<MediaItem>()
+        val survivingTracks = mutableListOf<QueueTrack>()
+        _queueTracks.value.forEach { track ->
+            val uri = Uri.parse(track.uri)
+            val available = try {
+                context.contentResolver.getType(uri) != null
+            } catch (_: SecurityException) {
+                false
+            }
+            if (available) {
+                survivingItems += MediaItem.Builder()
+                    .setUri(uri)
+                    .setMediaId(track.uri)
+                    .setMediaMetadata(
+                        MediaMetadata.Builder()
+                            .setTitle(track.title)
+                            .setArtist(track.artist.ifBlank { null })
+                            .build()
+                    )
+                    .build()
+                survivingTracks += track
+            } else {
+                Log.w(TAG, "Skipping revoked queue URI: ${track.uri}")
+            }
+        }
+        if (survivingItems.isEmpty()) {
+            _queueTracks.value = emptyList()
+            _queueState.value = LocalQueueState()
+            persistQueue()
+            return
+        }
+        val active = _queueState.value.activeIndex
+            .coerceIn(0, survivingItems.lastIndex)
+        player.setMediaItems(survivingItems, active, 0L)
+        player.prepare() // paused on purpose; user resumes with play
+        _queueTracks.value = survivingTracks
+        _queueState.value = LocalQueueState(
+            uris = survivingTracks.map { it.uri },
+            activeIndex = active
+        )
+        persistQueue()
+        onActiveTrackChanged()
+    }
+
+    /** Adopts a still-live session playlist into the UI queue lists. */
+    private fun syncQueueFromPlayer(player: MediaController) {
+        val items = (0 until player.mediaItemCount).map { player.getMediaItemAt(it) }
+        _queueTracks.value = items.map { item ->
+            val known = _queueTracks.value.firstOrNull { it.uri == item.mediaId }
+            QueueTrack(
+                uri = item.mediaId,
+                title = item.mediaMetadata.title?.toString()
+                    ?: known?.title.orEmpty(),
+                artist = item.mediaMetadata.artist?.toString()
+                    ?: known?.artist.orEmpty(),
+                durationMs = known?.durationMs ?: 0L,
+                isVideo = known?.isVideo ?: false
+            )
+        }
+        _queueState.value = LocalQueueState(
+            uris = items.map { it.mediaId },
+            activeIndex = player.currentMediaItemIndex
+        )
+        persistQueue()
+    }
+
+    /** Best-effort persistence of the current queue snapshot (capped at 50). */
+    private fun persistQueue() {
+        if (!queueRestored) return
+        val snapshot = LocalQueueSnapshot(
+            tracks = _queueTracks.value.map {
+                LocalQueueTrack(it.uri, it.title, it.artist, it.durationMs, it.isVideo)
+            },
+            activeIndex = _queueState.value.activeIndex
+        )
+        viewModelScope.launch {
+            try {
+                contentRepository.saveLocalQueueState(profileId, snapshot)
+            } catch (_: Exception) {
+                // persistence is best-effort; playback must never depend on it
+            }
+        }
     }
 
     private fun syncActiveIndex(playerIndex: Int) {
@@ -449,6 +584,7 @@ class LocalPlayerViewModel @Inject constructor(
         )
         _abLoop.value = AbLoopState()
         _memos.value = emptyList()
+        persistQueue() // Phase 8: cleared queue is persisted too
     }
 
     // ---- Phase 6: study memos ----

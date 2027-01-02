@@ -123,6 +123,7 @@ fun YouTubePlayerScreen(
         remember { mutableStateOf<WebChromeClient.CustomViewCallback?>(null) }
 
     fun enterFullScreen(view: View, callback: WebChromeClient.CustomViewCallback) {
+        viewModel.flushPosition() // fullscreen toggle = immediate position flush
         if (fullScreenView.value != null) {
             callback.onCustomViewHidden()
             return
@@ -196,22 +197,25 @@ fun YouTubePlayerScreen(
         }
     }
 
-    // Policy: pause YouTube playback on ON_PAUSE/ON_STOP whenever NOT in PIP,
-    // and flush the watch position at the same moment.
+    // Policy: pause YouTube playback ONLY when truly backgrounded without PIP.
+    // PIP REGRESSION FIX: ON_PAUSE can fire BEFORE the system flips the
+    // Activity into picture-in-picture mode, so a captured Compose flag is
+    // stale at that instant. The decision therefore runs inside a posted
+    // runnable (PIP state settled by then) and reads the REAL
+    // Activity.isInPictureInPictureMode. Entering PIP keeps playing; truly
+    // backgrounding pauses + flushes the watch position.
     val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(pipMode, lifecycleOwner) {
+    DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_PAUSE -> {
-                    if (!pipMode) {
-                        webViewRef.value?.evaluateJavascript("pauseVideo();", null)
-                        webViewRef.value?.onPause()
-                        viewModel.flushPosition()
-                    }
-                }
-                Lifecycle.Event.ON_STOP -> {
-                    if (!pipMode) {
-                        webViewRef.value?.evaluateJavascript("pauseVideo();", null)
+                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> {
+                    webViewRef.value?.post {
+                        val inPip = activity?.isInPictureInPictureMode == true
+                        if (!inPip) {
+                            webViewRef.value?.evaluateJavascript("pauseVideo();", null)
+                            webViewRef.value?.onPause()
+                            viewModel.flushPosition()
+                        }
                     }
                 }
                 Lifecycle.Event.ON_RESUME -> webViewRef.value?.onResume()

@@ -244,6 +244,41 @@ class ProfileBackupRepositoryImplTest {
         assertTrue(restored.pinHash.isNullOrBlank())
     }
 
+    // ---- Phase 8: ProfileMode / study prefs travel with the backup ----
+
+    @Test
+    fun `profile mode and study prefs round-trip through export and restore`() = runTest {
+        dao.insert(entity("p1", "Student"))
+        store.saved["p1:profile_mode"] = "STUDY"
+        store.saved["p1:study_daily_watch_limit_minutes"] = "45"
+
+        val json = repo.createBackupJson("p1")
+        dao.delete("p1")
+
+        val result = repo.restoreBackup(json)
+
+        assertTrue(result is RestoreResult.Success)
+        assertEquals("STUDY", store.saved["p1:profile_mode"])
+        assertEquals("45", store.saved["p1:study_daily_watch_limit_minutes"])
+        // SECURITY: the YouTube API key never lives in the per-profile
+        // namespace and must never appear inside a backup document.
+        assertFalse(json.contains("api_key"))
+    }
+
+    @Test
+    fun `local queue json travels with the backup verbatim`() = runTest {
+        dao.insert(entity("p1", "Music"))
+        val queueJson =
+            """{"tracks":[{"uri":"content://x/1","title":"T","artist":"","durationMs":1000,"isVideo":false}],"activeIndex":0}"""
+        store.saved["p1:local_queue_json_v1"] = queueJson
+
+        val json = repo.createBackupJson("p1")
+        dao.delete("p1")
+        repo.restoreBackup(json)
+
+        assertEquals(queueJson, store.saved["p1:local_queue_json_v1"])
+    }
+
     // ---- helpers ----
 
     private fun entry(
