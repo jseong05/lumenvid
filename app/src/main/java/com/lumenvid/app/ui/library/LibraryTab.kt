@@ -118,9 +118,11 @@ fun LibraryTab(
                 CircularProgressIndicator()
             }
         } else if (state.errorRes != null) {
+            // capture locally: smart cast is impossible on the delegated `state`
+            val err = state.errorRes ?: R.string.error_generic
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(stringResource(state.errorRes), style = MaterialTheme.typography.bodyLarge)
+                    Text(stringResource(err), style = MaterialTheme.typography.bodyLarge)
                     Button(onClick = viewModel::loadAll, modifier = Modifier.padding(top = 12.dp)) {
                         Text(stringResource(R.string.retry))
                     }

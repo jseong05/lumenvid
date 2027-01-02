@@ -95,6 +95,7 @@
     <string name="saved_to_playlist">Saved to \"%s\"</string>
     <string name="no_playlists_yet">No playlists yet — create one below.</string>
     <string name="new_playlist_name">New playlist name</string>
+    <string name="create_playlist">Create playlist</string>
     <string name="create">Create</string>
     <string name="subscribe">Subscribe</string>
     <string name="subscribed">Subscribed</string>

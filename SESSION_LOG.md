@@ -76,3 +76,11 @@
 - SearchViewModel line 164: saveShortsFilterEnabled -> setShortsFilterEnabled (actual ProfileContentRepository method).
 - Files: gradle/libs.versions.toml, app/build.gradle.kts, app/ui/player/LocalPlayerViewModel.kt, app/ui/player/YouTubePlayerViewModel.kt, app/ui/search/SearchViewModel.kt, PROJECT_STATUS.md, SESSION_LOG.md. NOT touched: Media3 service, Phase 6, AGP versions.
 - Handoff: push + CI verify assembleDebug; then device test PIP + manual URL/id open without API key.
+
+## 2027-01-02 (Phase 5 :app compile hotfix round 2) — GLM 5.3 Flash (nvidia/z-ai/glm-5.3-flash)
+- AppNavHost: added missing imports com.lumenvid.app.ui.player.{LocalPlayerViewModel,YouTubePlayerViewModel}; line 64 fully-qualified YouTubePlayerViewModel type shortened to the import (line 77 LocalPlayerViewModel unresolved — same package as Screen, not auto-imported).
+- LibraryTab line 123: `state` is a `by collectAsState()` delegated property so smart cast Int? -> Int is illegal; captured `val err = state.errorRes ?: R.string.error_generic` and used it in stringResource().
+- strings.xml: added <string name="create_playlist">Create playlist</string> (referenced at LibraryTab 181 + 274, never defined). Full-app R.string.* cross-check (all sources vs strings.xml): now 0 mismatches.
+- LibraryViewModel line 66: updateSection -> setSection (the actual private MutableStateFlow extension helper).
+- Files: app/ui/AppNavHost.kt, app/ui/library/LibraryTab.kt, app/ui/library/LibraryViewModel.kt, app/res/values/strings.xml, PROJECT_STATUS.md, SESSION_LOG.md. NOT touched: Media3 service, Phase 6, AGP.
+- Handoff: push + CI verify assembleDebug should now pass; then device test PIP + no-key manual open.

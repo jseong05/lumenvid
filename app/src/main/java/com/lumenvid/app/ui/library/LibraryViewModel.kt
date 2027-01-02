@@ -63,7 +63,7 @@ class LibraryViewModel @Inject constructor(
     }
 
     fun selectSection(section: LibrarySection) {
-        _uiState.updateSection(section, openPlaylist = null)
+        _uiState.setSection(section, openPlaylist = null)
     }
 
     fun loadAll() {

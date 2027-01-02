@@ -8,7 +8,9 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.lumenvid.app.ui.player.LocalPlayerScreen
+import com.lumenvid.app.ui.player.LocalPlayerViewModel
 import com.lumenvid.app.ui.player.YouTubePlayerScreen
+import com.lumenvid.app.ui.player.YouTubePlayerViewModel
 
 @Composable
 fun AppNavHost() {
@@ -61,7 +63,7 @@ fun AppNavHost() {
                 navArgument("videoId") { type = NavType.StringType }
             )
         ) {
-            val viewModel: com.lumenvid.app.ui.player.YouTubePlayerViewModel = hiltViewModel()
+            val viewModel: YouTubePlayerViewModel = hiltViewModel()
             YouTubePlayerScreen(
                 viewModel = viewModel,
                 onBack = { navController.popBackStack() }
