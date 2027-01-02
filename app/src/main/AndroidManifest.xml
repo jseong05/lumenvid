@@ -8,6 +8,10 @@
          the service keep working. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <!-- REQUIRED: ExoPlayer setWakeMode(WAKE_MODE_LOCAL) in LocalMediaService
+         acquires a WakeLock when playback starts; without this permission the
+         play() call crashes with SecurityException (device-confirmed). -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application

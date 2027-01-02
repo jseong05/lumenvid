@@ -159,3 +159,8 @@
 - LOCAL PLAYBACK ROOT CAUSE (dead since Phase 5): LocalMediaService manifest entry LACKED the Media3-required <intent-filter><action androidx.media3.session.MediaSessionService/></intent-filter> — SessionToken(ComponentName) resolution threw IllegalArgumentException ("Manifest doesn't declare one of either MediaSessionService...") -> connect() failed silently for BOTH LocalPlayerViewModel and LocalPlaybackMonitor -> no service, no session, SAF pick queued into pendingUris forever, queue/mini-bar dead. FIX: intent-filter added to AndroidManifest.xml service declaration.
 - Debugging notes: LocalPlayerViewModel.connect() failure logs rotated out of the main buffer before my first grep — lesson: grep logcat EARLY and with full-buffer context.
 - Files: app/src/main/AndroidManifest.xml, SESSION_LOG.md. (live-verified on device)
+
+## 2027-01-03 (WAKE_LOCK crash — second Phase 5 manifest bug) — GLM 5.3 Flash (nvidia/z-ai/glm-5.3-flash)
+- After the intent-filter fix the service bound and playback started -> IMMEDIATE FATAL: SecurityException "Neither user 10440 nor current process has android.permission.WAKE_LOCK" at ExoPlayer WakeLockManager.setStayAwake (LocalMediaService uses setWakeMode(WAKE_MODE_LOCAL)). Phase 5 manifest had FOREGROUND_SERVICE(+MEDIA_PLAYBACK) + POST_NOTIFICATIONS but NO WAKE_LOCK — never triggered because local playback never worked until the intent-filter fix.
+- FIX: <uses-permission android.permission.WAKE_LOCK/> added.
+- Also noted: stale legacy assets (app-debug.apk from pre-rename runs) still sit in the rolling latest-debug release — I installed one by mistake (it lacked ALL Phase 6/7/8 code); ALWAYS install the DATED v*-tagged APK. Cleanup of legacy assets deferred.
