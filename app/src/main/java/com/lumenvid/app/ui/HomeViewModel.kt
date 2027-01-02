@@ -9,6 +9,7 @@ import androidx.lifecycle.viewModelScope
 import com.lumenvid.app.R
 import com.lumenvid.app.backup.BackupFileStore
 import com.lumenvid.domain.model.Profile
+import com.lumenvid.domain.model.ProfileMode
 import com.lumenvid.domain.repository.PinVerifyResult
 import com.lumenvid.domain.repository.ProfileContentRepository
 import com.lumenvid.domain.repository.YouTubeApiKeyProvider
@@ -69,6 +70,7 @@ class HomeViewModel @Inject constructor(
 
     init {
         load()
+        loadProfileMode()
     }
 
     fun selectTab(index: Int) {
@@ -155,6 +157,38 @@ class HomeViewModel @Inject constructor(
                 throw e
             } catch (e: Exception) {
                 Log.w(TAG, "clearApiKey failed", e)
+                _actionMessage.value = UiMessage(R.string.error_generic)
+            }
+        }
+    }
+
+    // ---- Phase 7: profile mode (per-profile DataStore) ----
+
+    private val _profileMode = MutableStateFlow(ProfileMode.GENERAL)
+    val profileMode: StateFlow<ProfileMode> = _profileMode.asStateFlow()
+
+    fun loadProfileMode() {
+        viewModelScope.launch {
+            _profileMode.value = try {
+                contentRepository.getProfileMode(profileId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "loadProfileMode failed", e)
+                ProfileMode.GENERAL
+            }
+        }
+    }
+
+    fun setProfileMode(mode: ProfileMode) {
+        _profileMode.value = mode
+        viewModelScope.launch {
+            try {
+                contentRepository.setProfileMode(profileId, mode)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "setProfileMode failed", e)
                 _actionMessage.value = UiMessage(R.string.error_generic)
             }
         }

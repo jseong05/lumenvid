@@ -3,6 +3,7 @@ package com.lumenvid.domain.repository
 import com.lumenvid.domain.model.FavoriteVideo
 import com.lumenvid.domain.model.Playlist
 import com.lumenvid.domain.model.PlaylistItemVideo
+import com.lumenvid.domain.model.ProfileMode
 import com.lumenvid.domain.model.StudyMemo
 import com.lumenvid.domain.model.SubscribedChannel
 import com.lumenvid.domain.model.WatchHistoryItem
@@ -84,4 +85,9 @@ interface ProfileContentRepository {
     /** Seconds watched today per the stored day key; 0 when the day rolled over. */
     suspend fun getWatchSecondsToday(profileId: String, dayKey: String): Int
     suspend fun addWatchSecondsToday(profileId: String, dayKey: String, seconds: Int)
+
+    // ---- Profile mode (Phase 7, per-profile DataStore — no Room migration) ----
+
+    suspend fun getProfileMode(profileId: String): ProfileMode
+    suspend fun setProfileMode(profileId: String, mode: ProfileMode)
 }

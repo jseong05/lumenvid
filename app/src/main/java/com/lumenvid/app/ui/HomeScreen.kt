@@ -1,6 +1,7 @@
 package com.lumenvid.app.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -19,13 +20,18 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -36,6 +42,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -46,15 +53,16 @@ import com.lumenvid.app.ui.settings.SettingsTab
 import com.lumenvid.app.ui.study.StudySection
 import com.lumenvid.app.ui.study.StudyViewModel
 import com.lumenvid.domain.model.Profile
+import com.lumenvid.domain.model.ProfileMode
 
-private data class HomeTab(val labelRes: Int, val statusRes: Int, val icon: androidx.compose.ui.graphics.vector.ImageVector)
+private data class HomeTab(val labelRes: Int, val icon: androidx.compose.ui.graphics.vector.ImageVector)
 
 private val homeTabs = listOf(
-    HomeTab(R.string.tab_home, R.string.phase_status_home, Icons.Filled.Home),
-    HomeTab(R.string.tab_search, R.string.phase_status_search, Icons.Filled.Search),
-    HomeTab(R.string.tab_library, R.string.phase_status_library, Icons.Filled.Star),
-    HomeTab(R.string.tab_local, R.string.phase_status_local, Icons.Filled.PlayArrow),
-    HomeTab(R.string.tab_settings, R.string.phase_status_settings, Icons.Filled.Settings)
+    HomeTab(R.string.tab_home, Icons.Filled.Home),
+    HomeTab(R.string.tab_search, Icons.Filled.Search),
+    HomeTab(R.string.tab_library, Icons.Filled.Star),
+    HomeTab(R.string.tab_local, Icons.Filled.PlayArrow),
+    HomeTab(R.string.tab_settings, Icons.Filled.Settings)
 )
 
 private const val TAB_HOME = 0
@@ -139,70 +147,103 @@ private fun HomeScreenContent(
             )
         }
     ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-        ) {
-            // Tab content — hiltViewModel() is scoped to this nav entry, so tab
-            // state survives tab switches (UI-01 extension).
-            Box(modifier = Modifier.weight(1f)) {
-                when (tab) {
-                    TAB_HOME -> HomeTabContent(
-                        profile = profile,
-                        isDark = isDark,
-                        onToggleDark = onToggleDark,
-                        onSwitchProfile = onSwitchProfile,
-                        statusRes = homeTabs[tab].statusRes
-                    )
-                    TAB_SEARCH -> SearchTab(
-                        viewModel = hiltViewModel(),
-                        onOpenPlayer = onOpenYouTubePlayer
-                    )
-                    TAB_LIBRARY -> LibraryTab(
-                        viewModel = hiltViewModel(),
-                        onOpenPlayer = onOpenYouTubePlayer
-                    )
-                    TAB_LOCAL -> LocalTabContent(
-                        statusRes = homeTabs[tab].statusRes,
-                        onOpenLocalPlayer = onOpenLocalPlayer
-                    )
-                    TAB_SETTINGS -> SettingsTab(homeViewModel = hiltViewModel())
-                }
+        // Phase 7: adaptive chrome — NavigationRail on wide screens (>= 600dp),
+        // bottom NavigationBar on phones.
+        val isWide = LocalConfiguration.current.screenWidthDp >= 600
+        val tabContent: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit = {
+            when (tab) {
+                TAB_HOME -> HomeTabContent(
+                    profile = profile,
+                    isDark = isDark,
+                    onSelectTab = onSelectTab,
+                    onToggleDark = onToggleDark,
+                    onSwitchProfile = onSwitchProfile,
+                    onOpenLocalPlayer = onOpenLocalPlayer
+                )
+                TAB_SEARCH -> SearchTab(
+                    viewModel = hiltViewModel(),
+                    onOpenPlayer = onOpenYouTubePlayer
+                )
+                TAB_LIBRARY -> LibraryTab(
+                    viewModel = hiltViewModel(),
+                    onOpenPlayer = onOpenYouTubePlayer
+                )
+                TAB_LOCAL -> LocalTabContent(onOpenLocalPlayer = onOpenLocalPlayer)
+                TAB_SETTINGS -> SettingsTab(homeViewModel = hiltViewModel())
             }
-            NavigationBar {
-                homeTabs.forEachIndexed { index, tabItem ->
-                    NavigationBarItem(
-                        selected = tab == index,
-                        onClick = { onSelectTab(index) },
-                        icon = {
-                            Icon(
-                                tabItem.icon,
-                                contentDescription = null,
-                                tint = if (tab == index) {
-                                    accent
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                }
-                            )
-                        },
-                        label = { Text(stringResource(tabItem.labelRes)) }
-                    )
+        }
+        if (isWide) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            ) {
+                NavigationRail {
+                    homeTabs.forEachIndexed { index, tabItem ->
+                        NavigationRailItem(
+                            selected = tab == index,
+                            onClick = { onSelectTab(index) },
+                            icon = {
+                                Icon(
+                                    tabItem.icon,
+                                    contentDescription = stringResource(tabItem.labelRes),
+                                    tint = if (tab == index) {
+                                        accent
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    }
+                                )
+                            },
+                            label = { Text(stringResource(tabItem.labelRes)) }
+                        )
+                    }
+                }
+                Box(modifier = Modifier.weight(1f), content = tabContent)
+            }
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            ) {
+                Box(modifier = Modifier.weight(1f), content = tabContent)
+                NavigationBar {
+                    homeTabs.forEachIndexed { index, tabItem ->
+                        NavigationBarItem(
+                            selected = tab == index,
+                            onClick = { onSelectTab(index) },
+                            icon = {
+                                Icon(
+                                    tabItem.icon,
+                                    contentDescription = null,
+                                    tint = if (tab == index) {
+                                        accent
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    }
+                                )
+                            },
+                            label = { Text(stringResource(tabItem.labelRes)) }
+                        )
+                    }
                 }
             }
         }
     }
 }
 
-/** Home tab: dark-mode toggle, switch profile, phase status + Phase 6 study tools. */
+/** Home tab: dark-mode toggle, switch profile + mode-aware dashboard. */
 @Composable
 private fun HomeTabContent(
     profile: Profile,
     isDark: Boolean,
+    onSelectTab: (Int) -> Unit,
     onToggleDark: (Boolean) -> Unit,
     onSwitchProfile: () -> Unit,
-    statusRes: Int
+    onOpenLocalPlayer: () -> Unit
 ) {
+    val homeViewModel: HomeViewModel = hiltViewModel()
+    val profileMode by homeViewModel.profileMode.collectAsState()
     // Scoped to the home nav entry's SavedStateHandle (profileId), same as HomeViewModel.
     val studyViewModel: StudyViewModel = hiltViewModel()
     Column(
@@ -233,27 +274,81 @@ private fun HomeTabContent(
         ) {
             Text(stringResource(R.string.switch_profile))
         }
-        Card(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 16.dp)
-        ) {
-            Text(
-                text = stringResource(statusRes),
-                style = MaterialTheme.typography.bodyLarge,
-                modifier = Modifier.padding(16.dp)
-            )
+        when (profileMode) {
+            ProfileMode.STUDY ->
+                // Study mode: Pomodoro timer + gentle daily watch limit.
+                StudySection(
+                    viewModel = studyViewModel,
+                    modifier = Modifier.padding(top = 16.dp)
+                )
+            ProfileMode.GENERAL, ProfileMode.MUSIC ->
+                ModeDashboardCard(
+                    mode = profileMode,
+                    onOpenSearch = { onSelectTab(TAB_SEARCH) },
+                    onOpenLibrary = { onSelectTab(TAB_LIBRARY) },
+                    onOpenLocalPlayer = {
+                        onSelectTab(TAB_LOCAL)
+                        onOpenLocalPlayer()
+                    }
+                )
         }
-        // Phase 6: Pomodoro study timer + gentle daily watch limit.
-        StudySection(
-            viewModel = studyViewModel,
-            modifier = Modifier.padding(top = 16.dp, bottom = 24.dp)
-        )
+        Spacer(modifier = Modifier.padding(bottom = 24.dp))
+    }
+}
+
+/** Phase 7: minimal dashboard for GENERAL/MUSIC modes — mode badge + quick links. */
+@Composable
+private fun ModeDashboardCard(
+    mode: ProfileMode,
+    onOpenSearch: () -> Unit,
+    onOpenLibrary: () -> Unit,
+    onOpenLocalPlayer: () -> Unit
+) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 16.dp)
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            AssistChip(
+                onClick = {},
+                label = {
+                    Text(
+                        stringResource(
+                            when (mode) {
+                                ProfileMode.STUDY -> R.string.profile_mode_study
+                                ProfileMode.MUSIC -> R.string.profile_mode_music
+                                ProfileMode.GENERAL -> R.string.profile_mode_general
+                            }
+                        )
+                    )
+                }
+            )
+            Text(
+                text = stringResource(R.string.dashboard_quick_links),
+                style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.padding(top = 12.dp)
+            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.padding(top = 8.dp)
+            ) {
+                Button(onClick = onOpenSearch, modifier = Modifier.weight(1f)) {
+                    Text(stringResource(R.string.tab_search))
+                }
+                FilledTonalButton(onClick = onOpenLibrary, modifier = Modifier.weight(1f)) {
+                    Text(stringResource(R.string.tab_library))
+                }
+                OutlinedButton(onClick = onOpenLocalPlayer, modifier = Modifier.weight(1f)) {
+                    Text(stringResource(R.string.tab_local))
+                }
+            }
+        }
     }
 }
 
 @Composable
-private fun LocalTabContent(statusRes: Int, onOpenLocalPlayer: () -> Unit) {
+private fun LocalTabContent(onOpenLocalPlayer: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -265,7 +360,7 @@ private fun LocalTabContent(statusRes: Int, onOpenLocalPlayer: () -> Unit) {
                 .padding(vertical = 8.dp)
         ) {
             Text(
-                text = stringResource(statusRes),
+                text = stringResource(R.string.local_tab_desc),
                 style = MaterialTheme.typography.bodyLarge,
                 modifier = Modifier.padding(16.dp)
             )

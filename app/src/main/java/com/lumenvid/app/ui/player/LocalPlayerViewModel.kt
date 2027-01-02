@@ -12,19 +12,25 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
+import com.lumenvid.app.R
 import com.lumenvid.app.player.LocalMediaService
 import com.lumenvid.domain.model.MediaKeys
 import com.lumenvid.domain.model.StudyMemo
 import com.lumenvid.domain.playback.AbLoopState
+import com.lumenvid.domain.playback.LocalQueue
+import com.lumenvid.domain.playback.LocalQueueState
 import com.lumenvid.domain.playback.PlaybackSpeed
 import com.lumenvid.domain.repository.ProfileContentRepository
 import com.lumenvid.domain.study.DailyWatchLimit
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.util.Collections
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -34,31 +40,41 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
+/** One entry in the local queue UI (uri string is the stable mediaId). */
+data class QueueTrack(
+    val uri: String,
+    val title: String,
+    val artist: String,
+    val durationMs: Long,
+    val isVideo: Boolean
+)
+
 data class LocalPlayerUiState(
     val connected: Boolean = false,
     val hasMedia: Boolean = false,
     val isVideo: Boolean = false,
     val fileName: String = "",
-    /** Extracted metadata (Phase 5.1): title/artist/duration/art. */
+    /** Extracted metadata for the ACTIVE track (Phase 5.1). */
     val trackTitle: String = "",
     val artist: String = "",
     val albumArt: Bitmap? = null,
     val isPlaying: Boolean = false,
     val positionMs: Long = 0L,
-    val durationMs: Long = 0L
+    val durationMs: Long = 0L,
+    /** Phase 7: non-null = last open/playback failure message for inline display. */
+    @androidx.annotation.StringRes val playbackErrorRes: Int? = null
 )
 
 /**
- * Phase 5: local media playback through a Media3 MediaController bound to
+ * Phase 5/7: local media playback through a Media3 MediaController bound to
  * LocalMediaService. Background audio works by construction (the service keeps
  * playing); this ViewModel just drives the session.
  *
- * Phase 5.1 fixes: a SAF pick that lands BEFORE the MediaController connects is
- * queued in [pendingUri] and auto-started on connect (no dropped setMediaItem);
- * metadata (title/artist/duration/album art) is extracted with the platform
- * MediaMetadataRetriever on Dispatchers.IO — no new dependency.
- * Phase 6 adds timestamped study memos (mediaKey = local:<uriHash>) and gentle
- * daily watch-limit usage tracking.
+ * Phase 7 adds a multi-file QUEUE: SAF multi-pick appends MediaItems to the
+ * ExoPlayer playlist (auto-advance for free), with pure-Kotlin index
+ * bookkeeping in [LocalQueue] (prev/next bounds, remove clamping), a UI queue
+ * list, previous/next buttons and per-track metadata extraction. A-B loop,
+ * speed, PIP and true background audio are untouched.
  */
 @HiltViewModel
 class LocalPlayerViewModel @Inject constructor(
@@ -82,7 +98,14 @@ class LocalPlayerViewModel @Inject constructor(
     private val _controllerFlow = MutableStateFlow<MediaController?>(null)
     val controllerFlow: StateFlow<MediaController?> = _controllerFlow.asStateFlow()
 
-    /** Phase 6: timestamped memos for the current media, oldest first. */
+    /** Phase 7: queue UI list + index bookkeeping (mirrors the player playlist). */
+    private val _queueState = MutableStateFlow(LocalQueueState())
+    val queueState: StateFlow<LocalQueueState> = _queueState.asStateFlow()
+
+    private val _queueTracks = MutableStateFlow<List<QueueTrack>>(emptyList())
+    val queueTracks: StateFlow<List<QueueTrack>> = _queueTracks.asStateFlow()
+
+    /** Phase 6: timestamped memos for the ACTIVE media, oldest first. */
     private val _memos = MutableStateFlow<List<StudyMemo>>(emptyList())
     val memos: StateFlow<List<StudyMemo>> = _memos.asStateFlow()
 
@@ -93,9 +116,8 @@ class LocalPlayerViewModel @Inject constructor(
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var controller: MediaController? = null
 
-    /** SAF pick that arrived before the controller connected. */
-    private var pendingUri: Uri? = null
-    private var currentMediaUri: Uri? = null
+    /** SAF picks that arrived before the controller connected (thread-safe). */
+    private val pendingUris = Collections.synchronizedList(mutableListOf<Uri>())
     private var playingTicks = 0
 
     init {
@@ -108,6 +130,7 @@ class LocalPlayerViewModel @Inject constructor(
                 val player = controller ?: continue
                 val position = player.currentPosition.coerceAtLeast(0L)
                 _uiState.value = _uiState.value.copy(positionMs = position)
+                syncActiveIndex(player.currentMediaItemIndex)
                 val ab = _abLoop.value
                 if (ab.shouldLoop(position / 1000L)) {
                     ab.aSeconds?.let { player.seekTo(it * 1000L) }
@@ -142,24 +165,35 @@ class LocalPlayerViewModel @Inject constructor(
                         override fun onPlaybackStateChanged(playbackState: Int) {
                             if (playbackState == Player.STATE_READY) {
                                 _uiState.value = _uiState.value.copy(
-                                    durationMs = controller.duration.coerceAtLeast(0L)
+                                    durationMs = controller.duration.coerceAtLeast(0L),
+                                    playbackErrorRes = null
                                 )
                             }
                         }
 
                         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                             _uiState.value = _uiState.value.copy(hasMedia = mediaItem != null)
+                            // Auto-advance / manual switch: refresh the active card.
+                            onActiveTrackChanged()
+                        }
+
+                        override fun onPlayerError(error: PlaybackException) {
+                            _uiState.value = _uiState.value.copy(
+                                playbackErrorRes = R.string.local_playback_error
+                            )
                         }
                     })
                     _uiState.value = _uiState.value.copy(
                         connected = true,
                         hasMedia = controller.currentMediaItem != null
                     )
-                    // A pick that landed while connecting starts now.
-                    pendingUri?.let { queued ->
-                        pendingUri = null
-                        onMediaPicked(queued)
+                    // SAF picks that landed while connecting start now.
+                    val queued = synchronized(pendingUris) {
+                        val copy = pendingUris.toList()
+                        pendingUris.clear()
+                        copy
                     }
+                    if (queued.isNotEmpty()) onUrisPicked(queued)
                 } catch (e: Exception) {
                     Log.w(TAG, "MediaController connection failed", e)
                 }
@@ -169,84 +203,202 @@ class LocalPlayerViewModel @Inject constructor(
         }
     }
 
-    /** SAF result: type the content, build a MediaItem, start playback. */
-    fun onMediaPicked(uri: Uri) {
+    /**
+     * SAF result (single or multi pick): append to the queue. First file when
+     * idle starts playback immediately; appending while playing never
+     * interrupts the current track.
+     */
+    fun onUrisPicked(uris: List<Uri>) {
+        if (uris.isEmpty()) return
         // Race fix: the controller may still be connecting — queue and replay.
-        if (controller == null) {
-            pendingUri = uri
+        val player = controller
+        if (player == null) {
+            synchronized(pendingUris) { pendingUris.addAll(uris) }
             return
         }
-        val player = controller ?: return
-        val mime = try {
-            context.contentResolver.getType(uri) ?: ""
-        } catch (e: Exception) {
-            ""
-        }
-        val isVideo = mime.startsWith("video")
-        val name = queryDisplayName(uri)
-        try {
-            context.contentResolver.takePersistableUriPermission(
-                uri,
-                android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
-            )
-        } catch (e: SecurityException) {
-            // Persistable grant not always offered; the current session grant
-            // is still valid for playback.
-        }
-        currentMediaUri = uri
-        player.setMediaItem(MediaItem.fromUri(uri))
-        player.prepare()
-        player.play()
-        _uiState.value = _uiState.value.copy(
-            hasMedia = true,
-            isVideo = isVideo,
-            fileName = name,
-            trackTitle = "",
-            artist = "",
-            albumArt = null,
-            durationMs = 0L
-        )
-        _abLoop.value = AbLoopState()
-        extractMediaMetadata(uri, fallbackName = name)
-        loadMemos()
-    }
-
-    /** Platform MediaMetadataRetriever on IO — title/artist/duration/album art. */
-    private fun extractMediaMetadata(uri: Uri, fallbackName: String) {
-        viewModelScope.launch(Dispatchers.IO) {
-            val retriever = MediaMetadataRetriever()
+        val startingEmpty = _queueState.value.uris.isEmpty()
+        uris.forEachIndexed { position, uri ->
             try {
-                retriever.setDataSource(context, uri)
-                val title = retriever.extractMetadata(
-                    MediaMetadataRetriever.METADATA_KEY_TITLE
-                ).orEmpty()
-                val artist = retriever.extractMetadata(
-                    MediaMetadataRetriever.METADATA_KEY_ARTIST
-                ) ?: retriever.extractMetadata(
-                    MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST
-                ).orEmpty()
-                val durationMs = retriever.extractMetadata(
-                    MediaMetadataRetriever.METADATA_KEY_DURATION
-                )?.toLongOrNull() ?: 0L
-                val art: Bitmap? = if (android.os.Build.VERSION.SDK_INT >= 27) {
-                    retriever.embeddedPicture?.let { bytes ->
-                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                    }
-                } else {
-                    null // API 26: no embeddedPicture — placeholder icon instead
-                }
-                _uiState.value = _uiState.value.copy(
-                    trackTitle = title.ifBlank { fallbackName },
-                    artist = artist.trim(),
-                    durationMs = if (durationMs > 0) durationMs else _uiState.value.durationMs,
-                    albumArt = art
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
                 )
-            } catch (_: Exception) {
-                // Metadata is best-effort; the SAF display name stays as title.
-            } finally {
-                runCatching { retriever.release() }
+            } catch (_: SecurityException) {
+                // Persistable grant not always offered; session grant is enough.
+            }
+            val item = MediaItem.Builder()
+                .setUri(uri)
+                .setMediaId(uri.toString())
+                .setMediaMetadata(
+                    MediaMetadata.Builder()
+                        .setTitle(queryDisplayName(uri))
+                        .build()
+                )
+                .build()
+            if (startingEmpty && position == 0) {
+                player.setMediaItem(item)
+                player.prepare()
+                player.play()
+            } else {
+                player.addMediaItem(item)
             }
         }
+        _queueState.value = LocalQueue.append(_queueState.value, uris.map { it.toString() })
+        _queueTracks.value = _queueTracks.value + uris.map { uri ->
+            QueueTrack(
+                uri = uri.toString(),
+                title = queryDisplayName(uri),
+                artist = "",
+                durationMs = 0L,
+                isVideo = isVideoUri(uri)
+            )
+        }
+        _uiState.value = _uiState.value.copy(
+            hasMedia = true,
+            playbackErrorRes = null
+        )
+        uris.forEach { extractMediaMetadata(it) }
+        onActiveTrackChanged()
+    }
+
+    /** Convenience single-file entry point (same append semantics). */
+    fun onMediaPicked(uri: Uri) = onUrisPicked(listOf(uri))
+
+    // ---- queue operations (Phase 7) ----
+
+    fun playQueueIndex(index: Int) {
+        val player = controller ?: return
+        val target = LocalQueue.setActive(_queueState.value, index).activeIndex
+        if (target < 0) return
+        player.seekToDefaultPosition(target)
+        player.play()
+    }
+
+    fun previousTrack() {
+        val player = controller ?: return
+        val target = LocalQueue.previous(_queueState.value) ?: return
+        player.seekToDefaultPosition(target)
+        player.play()
+    }
+
+    fun nextTrack() {
+        val player = controller ?: return
+        val target = LocalQueue.next(_queueState.value) ?: return
+        player.seekToDefaultPosition(target)
+        player.play()
+    }
+
+    fun removeQueueItem(index: Int) {
+        val player = controller ?: return
+        if (index < 0 || index >= _queueState.value.uris.size) return
+        player.removeMediaItem(index)
+        _queueState.value = LocalQueue.remove(_queueState.value, index)
+        val tracks = _queueTracks.value.toMutableList()
+        if (index < tracks.size) tracks.removeAt(index)
+        _queueTracks.value = tracks
+    }
+
+    private fun syncActiveIndex(playerIndex: Int) {
+        if (playerIndex != _queueState.value.activeIndex &&
+            playerIndex in _queueState.value.uris.indices
+        ) {
+            _queueState.value = LocalQueue.setActive(_queueState.value, playerIndex)
+        }
+    }
+
+    /** Refreshes the now-playing card (art/title/artist) for the active track. */
+    private fun onActiveTrackChanged() {
+        val active = _queueState.value.activeIndex
+        val track = _queueTracks.value.getOrNull(active)
+        _uiState.value = _uiState.value.copy(
+            isVideo = track?.isVideo ?: _uiState.value.isVideo,
+            trackTitle = track?.title.orEmpty(),
+            artist = "",
+            albumArt = null
+        )
+        val uri = track?.uri ?: return
+        loadMemos(MediaKeys.forLocalUri(uri))
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val retriever = MediaMetadataRetriever()
+                try {
+                    retriever.setDataSource(context, Uri.parse(uri))
+                    val title = retriever.extractMetadata(
+                        MediaMetadataRetriever.METADATA_KEY_TITLE
+                    ).orEmpty()
+                    val artist = retriever.extractMetadata(
+                        MediaMetadataRetriever.METADATA_KEY_ARTIST
+                    ) ?: retriever.extractMetadata(
+                        MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST
+                    ).orEmpty()
+                    val art: Bitmap? = if (android.os.Build.VERSION.SDK_INT >= 27) {
+                        retriever.embeddedPicture?.let { bytes ->
+                            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                        }
+                    } else {
+                        null // API 26: no embeddedPicture — placeholder icon instead
+                    }
+                    updateQueueTrack(
+                        uri,
+                        title,
+                        artist.trim(),
+                        art
+                    )
+                } finally {
+                    runCatching { retriever.release() }
+                }
+            } catch (_: Exception) {
+                // Metadata is best-effort; the SAF display name stays as title.
+            }
+        }
+    }
+
+    private fun updateQueueTrack(uri: String, title: String, artist: String, art: Bitmap?) {
+        val index = _queueTracks.value.indexOfFirst { it.uri == uri }
+        if (index >= 0) {
+            val tracks = _queueTracks.value.toMutableList()
+            tracks[index] = tracks[index].copy(title = title, artist = artist)
+            _queueTracks.value = tracks
+        }
+        if (index == _queueState.value.activeIndex) {
+            _uiState.value = _uiState.value.copy(
+                trackTitle = title,
+                artist = artist,
+                albumArt = art
+            )
+        }
+    }
+
+    /** Platform MediaMetadataRetriever on IO — duration only (card metadata is
+     *  handled by [onActiveTrackChanged]; this fills the queue row). */
+    private fun extractMediaMetadata(uri: Uri) {
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val retriever = MediaMetadataRetriever()
+                try {
+                    retriever.setDataSource(context, uri)
+                    val durationMs = retriever.extractMetadata(
+                        MediaMetadataRetriever.METADATA_KEY_DURATION
+                    )?.toLongOrNull() ?: 0L
+                    val index = _queueTracks.value.indexOfFirst { it.uri == uri.toString() }
+                    if (index >= 0 && durationMs > 0) {
+                        val tracks = _queueTracks.value.toMutableList()
+                        tracks[index] = tracks[index].copy(durationMs = durationMs)
+                        _queueTracks.value = tracks
+                    }
+                } finally {
+                    runCatching { retriever.release() }
+                }
+            } catch (_: Exception) {
+                // non-fatal: duration shows as unknown
+            }
+        }
+    }
+
+    private fun isVideoUri(uri: Uri): Boolean = try {
+        context.contentResolver.getType(uri)?.startsWith("video") == true
+    } catch (_: Exception) {
+        false
     }
 
     fun playPause() {
@@ -280,12 +432,13 @@ class LocalPlayerViewModel @Inject constructor(
         _abLoop.value = AbLoopState()
     }
 
-    /** Stops playback and resets the session queue (service stays available). */
+    /** Stops playback and clears the whole queue (service stays available). */
     fun stopPlayback() {
         val player = controller ?: return
         player.stop()
         player.clearMediaItems()
-        currentMediaUri = null
+        _queueState.value = LocalQueueState()
+        _queueTracks.value = emptyList()
         _uiState.value = _uiState.value.copy(
             hasMedia = false,
             fileName = "",
@@ -300,11 +453,16 @@ class LocalPlayerViewModel @Inject constructor(
 
     // ---- Phase 6: study memos ----
 
-    private fun mediaKey(): String? =
-        currentMediaUri?.let { MediaKeys.forLocalUri(it.toString()) }
+    private fun activeMediaKey(): String? =
+        _queueTracks.value.getOrNull(_queueState.value.activeIndex)?.uri
+            ?.let { MediaKeys.forLocalUri(it) }
 
     fun loadMemos() {
-        val key = mediaKey() ?: return
+        val key = activeMediaKey() ?: return
+        loadMemos(key)
+    }
+
+    private fun loadMemos(key: String) {
         viewModelScope.launch {
             try {
                 _memos.value = contentRepository.getMemosForMedia(profileId, key)
@@ -316,7 +474,7 @@ class LocalPlayerViewModel @Inject constructor(
 
     fun addMemoAtCurrentTime(content: String) {
         val trimmed = content.trim()
-        val key = mediaKey() ?: return
+        val key = activeMediaKey() ?: return
         if (trimmed.isEmpty()) return
         val positionMs = controller?.currentPosition?.coerceAtLeast(0L) ?: 0L
         viewModelScope.launch {
@@ -339,7 +497,7 @@ class LocalPlayerViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 contentRepository.deleteMemo(profileId, memoId)
-                val key = mediaKey()
+                val key = activeMediaKey()
                 _memos.value = if (key != null) {
                     contentRepository.getMemosForMedia(profileId, key)
                 } else {

@@ -12,6 +12,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -35,11 +36,13 @@ import com.lumenvid.app.R
 import com.lumenvid.app.ui.HomeUiState
 import com.lumenvid.app.ui.HomeViewModel
 import com.lumenvid.app.ui.UiMessage
+import com.lumenvid.domain.model.ProfileMode
 
 /**
- * Phase 4: Settings tab — YouTube API key entry (masked, never logged), study
- * filter toggles, and the existing PIN lock + backup controls. All actions run
- * through the shared HomeViewModel.
+ * Phase 4/7: Settings tab — profile mode selector (GENERAL/STUDY/MUSIC, stored
+ * per-profile in DataStore), YouTube API key entry (masked, never logged),
+ * study filter toggles, and the existing PIN lock + backup controls. All
+ * actions run through the shared HomeViewModel.
  */
 @Composable
 fun SettingsTab(homeViewModel: HomeViewModel) {
@@ -47,6 +50,7 @@ fun SettingsTab(homeViewModel: HomeViewModel) {
     val apiKeyPresent by homeViewModel.apiKeyPresent.collectAsState()
     val recommendations by homeViewModel.recommendationsEnabled.collectAsState()
     val shortsFilter by homeViewModel.shortsFilterEnabled.collectAsState()
+    val profileMode by homeViewModel.profileMode.collectAsState()
     val actionMessage by homeViewModel.actionMessage.collectAsState()
 
     var pinDialogMode by remember { mutableStateOf<PinDialogMode?>(null) }
@@ -86,6 +90,7 @@ fun SettingsTab(homeViewModel: HomeViewModel) {
             .padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        ProfileModeCard(profileMode, homeViewModel)
         ApiKeyCard(apiKeyPresent, actionMessage, homeViewModel)
         StudyFiltersCard(recommendations, shortsFilter, homeViewModel)
         PinSettingsCard(
@@ -117,6 +122,51 @@ fun SettingsTab(homeViewModel: HomeViewModel) {
 }
 
 private enum class PinDialogMode { SET, CHANGE, REMOVE }
+
+// ---- Profile mode (Phase 7) ----
+
+@Composable
+private fun ProfileModeCard(
+    selected: ProfileMode,
+    homeViewModel: HomeViewModel
+) {
+    Card {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text(
+                text = stringResource(R.string.profile_mode_section_title),
+                style = MaterialTheme.typography.titleSmall
+            )
+            Text(
+                text = stringResource(R.string.profile_mode_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp)
+            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.padding(top = 8.dp)
+            ) {
+                ProfileMode.entries.forEach { mode ->
+                    FilterChip(
+                        selected = selected == mode,
+                        onClick = { homeViewModel.setProfileMode(mode) },
+                        label = {
+                            Text(
+                                stringResource(
+                                    when (mode) {
+                                        ProfileMode.GENERAL -> R.string.profile_mode_general
+                                        ProfileMode.STUDY -> R.string.profile_mode_study
+                                        ProfileMode.MUSIC -> R.string.profile_mode_music
+                                    }
+                                )
+                            )
+                        }
+                    )
+                }
+            }
+        }
+    }
+}
 
 // ---- API key ----
 

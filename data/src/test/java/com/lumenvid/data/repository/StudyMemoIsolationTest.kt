@@ -6,6 +6,7 @@ import com.lumenvid.data.FakeProfileDataStore
 import com.lumenvid.data.FakeStudyMemoDao
 import com.lumenvid.data.FakeSubscribedChannelDao
 import com.lumenvid.data.FakeWatchHistoryDao
+import com.lumenvid.domain.model.ProfileMode
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -123,5 +124,22 @@ class StudyMemoIsolationTest {
     fun `unknown day key reads zero`() = runTest {
         assertEquals(0, repo.getWatchSecondsToday(profileA, "1999-12-31"))
         assertNull(store.saved["nonexistent:key"])
+    }
+
+    // ---- Phase 7: profile mode is per-profile ----
+
+    @Test
+    fun `profile mode is stored and scoped per profile`() = runTest {
+        assertEquals(ProfileMode.GENERAL, repo.getProfileMode(profileA))
+        repo.setProfileMode(profileA, ProfileMode.STUDY)
+        assertEquals(ProfileMode.STUDY, repo.getProfileMode(profileA))
+        assertEquals(
+            "mode of profile B must stay untouched",
+            ProfileMode.GENERAL,
+            repo.getProfileMode(profileB)
+        )
+        repo.setProfileMode(profileB, ProfileMode.MUSIC)
+        assertEquals(ProfileMode.MUSIC, repo.getProfileMode(profileB))
+        assertEquals(ProfileMode.STUDY, repo.getProfileMode(profileA))
     }
 }

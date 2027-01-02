@@ -15,6 +15,7 @@ import com.lumenvid.data.db.WatchHistoryEntity
 import com.lumenvid.domain.model.FavoriteVideo
 import com.lumenvid.domain.model.Playlist
 import com.lumenvid.domain.model.PlaylistItemVideo
+import com.lumenvid.domain.model.ProfileMode
 import com.lumenvid.domain.model.StudyMemo
 import com.lumenvid.domain.model.SubscribedChannel
 import com.lumenvid.domain.model.WatchHistoryItem
@@ -278,12 +279,22 @@ class ProfileContentRepositoryImpl @Inject constructor(
         )
     }
 
+    // ---- Profile mode (Phase 7, per-profile DataStore) ----
+
+    override suspend fun getProfileMode(profileId: String): ProfileMode =
+        ProfileMode.fromStored(profileDataStore.readString(profileId, KEY_PROFILE_MODE, ProfileMode.DEFAULT_NAME))
+
+    override suspend fun setProfileMode(profileId: String, mode: ProfileMode) {
+        profileDataStore.saveString(profileId, KEY_PROFILE_MODE, mode.name)
+    }
+
     private companion object {
         const val KEY_RECOMMENDATIONS = "study_recommendations_enabled"
         const val KEY_SHORTS_FILTER = "study_shorts_filter_enabled"
         const val KEY_DAILY_LIMIT = "study_daily_watch_limit_minutes"
         const val KEY_WATCH_DAY = "study_watch_day"
         const val KEY_WATCH_SECONDS = "study_watch_seconds"
+        const val KEY_PROFILE_MODE = "profile_mode"
         const val DEFAULT_OFF = "false"
         const val DEFAULT_LIMIT = "0"
     }
